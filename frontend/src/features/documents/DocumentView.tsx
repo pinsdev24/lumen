@@ -7,6 +7,7 @@ import { useMutation, useQuery } from "urql";
 import { graphql } from "@/graphql/generated";
 import { AskPanel } from "@/features/ask/AskPanel";
 import { ChunkExplorer } from "@/features/chunks/ChunkExplorer";
+import { ComparePanel } from "@/features/compare/ComparePanel";
 import { GraphExplorer } from "@/features/graph/GraphExplorer";
 import { PipelineView } from "@/features/pipeline-view/PipelineView";
 import { StatusBadge } from "./StatusBadge";
@@ -36,10 +37,11 @@ const Reprocess = graphql(`
   }
 `);
 
-type Tab = "ask" | "graph" | "pipeline" | "chunks";
+type Tab = "ask" | "compare" | "graph" | "pipeline" | "chunks";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "ask", label: "Ask" },
+  { id: "compare", label: "Compare" },
   { id: "graph", label: "Graph" },
   { id: "pipeline", label: "Pipeline" },
   { id: "chunks", label: "Chunks" },
@@ -76,7 +78,8 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
   const ready = doc.status === "READY";
   const graphReady = doc.graphStatus === "READY";
   const unavailable = (t: Tab) =>
-    (t === "ask" && !ready) || (t === "graph" && !graphReady && doc.graphStatus !== "BUILDING");
+    (t === "ask" && !ready) ||
+    (t === "compare" && !(ready && graphReady)) || (t === "graph" && !graphReady && doc.graphStatus !== "BUILDING");
   const requested = search.get("tab") as Tab | null;
   const tab: Tab =
     requested && TABS.some((t) => t.id === requested) && !unavailable(requested)
@@ -147,6 +150,7 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
         ))}
       </nav>
       {tab === "ask" && <AskPanel documentId={doc.id} graphReady={graphReady} />}
+      {tab === "compare" && <ComparePanel documentId={doc.id} graphReady={graphReady} />}
       {tab === "graph" && <GraphExplorer documentId={doc.id} />}
       {tab === "pipeline" && run && (
         <section className="space-y-4">

@@ -3,6 +3,9 @@
 import type { Candidate, QuestionData } from "./state";
 
 const STEP_LABELS: Record<string, string> = {
+  route: "Route question",
+  fuse: "Fuse vector + graph",
+  graph_embed_query: "Embed (graph)",
   entity_search: "Entity search",
   graph_walk: "Graph walk",
   load_communities: "Load communities",
@@ -93,6 +96,62 @@ export function RetrievalInspector({ question, active, onSelect }: Props) {
   const params = question.retrievalParams as Record<string, unknown> | undefined;
 
   if (rows.length === 0) return <p className="text-sm text-muted">No candidates were found.</p>;
+  if (question.mode === "FUSED") {
+    return (
+      <div className="space-y-3">
+        <p className="text-xs text-muted">
+          Vector search and graph local search ran side by side. Their passages were fused with RRF
+          (k = 60): a passage found by both ranks highest. The top {String(params?.top_k ?? "")} became
+          numbered passages. Click a row to see it in the PDF.
+        </p>
+        <div className="overflow-x-auto rounded-xl border border-border">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-border/40 text-muted">
+              <tr>
+                <th className="px-3 py-2 font-medium">Passage</th>
+                <th className="px-3 py-2 font-medium">Text</th>
+                <th className="px-3 py-2 font-medium">Vector rank</th>
+                <th className="px-3 py-2 font-medium">Graph rank</th>
+                <th className="px-3 py-2 font-medium">RRF</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((c) => (
+                <tr
+                  key={c.chunkId}
+                  onClick={() => onSelect(c)}
+                  className={`cursor-pointer border-t border-border align-top hover:bg-border/30 ${
+                    active === c.chunkId ? "bg-accent/10" : ""
+                  } ${c.selected ? "" : "opacity-60"}`}
+                >
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    {c.passageNumber != null ? (
+                      <span className="rounded bg-accent/15 px-1.5 font-medium text-accent">[{c.passageNumber}]</span>
+                    ) : (
+                      <span className="text-muted">not used</span>
+                    )}
+                    <div className="mt-1 text-muted">p. {c.pageStart}</div>
+                  </td>
+                  <td className="max-w-md px-3 py-2">
+                    {c.headingPath.length > 0 && (
+                      <div className="mb-0.5 truncate text-muted">{c.headingPath.join(" › ")}</div>
+                    )}
+                    <div className="line-clamp-2">{c.text}</div>
+                  </td>
+                  <td className="px-3 py-2"><Rank rank={c.vectorRank} /></td>
+                  <td className="px-3 py-2"><Rank rank={c.graphRank} /></td>
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    <Rank rank={c.fusedRank} />
+                    <div className="tabular-nums">{c.fusedScore.toFixed(4)}</div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
   if (question.mode !== "VECTOR") {
     return (
       <div className="space-y-3">

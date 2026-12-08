@@ -6,6 +6,21 @@ export const QuestionFields = graphql(`
     text
     strategy
     mode
+    comparisonId
+    route {
+      requested
+      mode
+      questionType
+      method
+      reason
+      error
+      downgraded
+      signals {
+        entities
+        themeTerms
+        multiHopTerms
+      }
+    }
     status
     answer
     error
@@ -37,6 +52,8 @@ export const QuestionFields = graphql(`
       rerankRank
       rerankScore
       selected
+      vectorRank
+      graphRank
       passageNumber
     }
     timings {
@@ -121,6 +138,10 @@ export const QuestionHistory = graphql(`
         id
         text
         mode
+        comparisonId
+        route {
+          requested
+        }
         status
         createdAt
       }
