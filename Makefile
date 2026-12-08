@@ -1,22 +1,58 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
 
+# Where Ollama runs. "docker" (default) uses the ollama service in the compose stack.
+# "host" uses Ollama installed on this machine, which on a Mac gets the Apple GPU (Docker
+# can't): containers reach it at host.docker.internal and the ollama service is not
+# started. Set it per command (make up LUMEN_OLLAMA=host) or once in your shell profile
+# (export LUMEN_OLLAMA=host).
+LUMEN_OLLAMA ?= docker
+# Address of the host's Ollama on this machine and as seen from the containers.
+OLLAMA_HOST_URL ?= http://localhost:11434
+OLLAMA_CONTAINER_URL ?= http://host.docker.internal:11434
+# Model names: the values in .env if set there, otherwise the defaults.
+env_value = $(or $(shell sed -n 's/^$(1)=//p' .env 2>/dev/null | tail -n 1),$(2))
+OLLAMA_CHAT_MODEL ?= $(call env_value,OLLAMA_CHAT_MODEL,qwen3:4b)
+OLLAMA_EMBED_MODEL ?= $(call env_value,OLLAMA_EMBED_MODEL,nomic-embed-text)
+
+ifeq ($(LUMEN_OLLAMA),host)
+  # docker-compose.yml passes this to the backend containers as OLLAMA_BASE_URL.
+  export LUMEN_OLLAMA_URL := $(OLLAMA_CONTAINER_URL)
+  UP_FLAGS := --scale ollama=0
+  CHECK_OLLAMA := check-ollama
+else ifneq ($(LUMEN_OLLAMA),docker)
+  $(error LUMEN_OLLAMA must be "docker" or "host", not "$(LUMEN_OLLAMA)")
+endif
+
 help: ## List the available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
-up: ## Build and start the whole stack (web on :3000, API on :8000)
-	$(COMPOSE) up -d --build
+up: $(CHECK_OLLAMA) ## Build and start the whole stack (web on :3000, API on :8000)
+	$(COMPOSE) up -d --build $(UP_FLAGS)
 	@echo "Lumen is starting: http://localhost:3000 (GraphQL playground: http://localhost:8000/graphql)"
 
 up-gpu: ## Same as up, with an NVIDIA GPU for Ollama
 	$(COMPOSE) -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
 
-up-observability: ## Start the stack plus Jaeger on :16686, with question traces on
-	OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318 $(COMPOSE) --profile observability up -d --build
+up-observability: $(CHECK_OLLAMA) ## Start the stack plus Jaeger on :16686, with question traces on
+	OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318 $(COMPOSE) --profile observability up -d --build $(UP_FLAGS)
 	@echo "Traces: http://localhost:16686 (service lumen-worker)"
 
-models: ## Pull the default local models into Ollama (a few GB, once)
-	$(COMPOSE) --profile models run --rm ollama-models
+models: $(CHECK_OLLAMA) ## Pull the local models into Ollama (a few GB, once)
+ifeq ($(LUMEN_OLLAMA),host)
+	ollama pull $(OLLAMA_EMBED_MODEL)
+	ollama pull $(OLLAMA_CHAT_MODEL)
+else
+	OLLAMA_EMBED_MODEL=$(OLLAMA_EMBED_MODEL) OLLAMA_CHAT_MODEL=$(OLLAMA_CHAT_MODEL) \
+		$(COMPOSE) --profile models run --rm ollama-models
+endif
+
+check-ollama: ## Check that Ollama on this machine is running (LUMEN_OLLAMA=host)
+	@command -v ollama >/dev/null || { echo "ollama is not installed: https://ollama.com/download"; exit 1; }
+	@curl -sf $(OLLAMA_HOST_URL)/api/version >/dev/null || { \
+		echo "Ollama is not answering on $(OLLAMA_HOST_URL). Start it (open the Ollama app, or run: ollama serve)."; \
+		exit 1; }
+	@echo "Ollama on this machine: $$(curl -s $(OLLAMA_HOST_URL)/api/version)"
 
 down: ## Stop the stack (data is kept)
 	$(COMPOSE) down
@@ -41,7 +77,7 @@ lint: ## Lint and type-check everything
 EVAL_SET ?= evals/sets/saltmarsh.yaml
 EVAL_ARGS ?=
 
-eval: ## Score every strategy on the sample eval set (after make up and make models)
+eval: $(CHECK_OLLAMA) ## Score every strategy on the sample eval set (after make up and make models)
 	$(COMPOSE) run --rm -v ./samples:/samples:ro -v ./backend/evals:/app/evals worker \
 		python -m app.evals.run $(EVAL_SET) $(EVAL_ARGS)
 
@@ -54,4 +90,4 @@ schema: ## Export the GraphQL schema and regenerate frontend types
 	cd backend && uv run python -m app.api.graphql.export ../schema.graphql
 	cd frontend && npm run codegen
 
-.PHONY: help up up-gpu up-observability models down reset logs migrate test lint eval eval-gate schema
+.PHONY: help up up-gpu up-observability models check-ollama down reset logs migrate test lint eval eval-gate schema

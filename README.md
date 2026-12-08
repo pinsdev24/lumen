@@ -68,6 +68,31 @@ curl -F "file=@paper.pdf" http://localhost:8000/api/documents
 
 `make help` lists every command.
 
+### Ollama installed on your machine (faster on a Mac)
+
+Docker on a Mac can't use the Apple GPU, so the Ollama container runs on the CPU. If you
+have [Ollama](https://ollama.com/download) installed natively, Lumen can use it instead:
+
+```bash
+export LUMEN_OLLAMA=host   # add to ~/.zshrc to make it the default
+make up                    # the ollama container is not started
+make models                # runs `ollama pull` on your machine
+make eval                  # the eval also uses it
+```
+
+The containers reach it at `http://host.docker.internal:11434` (`make check-ollama` tests
+that it is running). Each command also takes the setting inline, as in
+`make up LUMEN_OLLAMA=host`. Both use port 11434, so run `make down` and stop one Ollama
+before starting the other. Model names come from
+`OLLAMA_CHAT_MODEL` and `OLLAMA_EMBED_MODEL` in `.env`.
+
+Models are stored wherever your Ollama server keeps them, so a custom `OLLAMA_MODELS`
+location (an external disk, for example) works as is. The Ollama Mac app doesn't read
+`~/.zshrc`, though: either start the server from a terminal with `ollama serve`, or give the
+app the variable with `launchctl setenv OLLAMA_MODELS "$OLLAMA_MODELS"` and restart it
+([Ollama FAQ](https://docs.ollama.com/faq)). On Linux, Ollama must listen on more than
+localhost for containers to reach it (`OLLAMA_HOST=0.0.0.0`).
+
 ## Measuring each strategy
 
 `make eval` asks 24 questions about a sample document in every strategy (Auto, Vector,
@@ -87,7 +112,7 @@ licence is the project's own.
 | Latency, tokens | The cost of each strategy. |
 
 ```bash
-make up && make models    # once
+make up && make models    # once (LUMEN_OLLAMA=host to use Ollama on your machine)
 make eval                 # writes backend/evals/results/saltmarsh.{md,json}
 ```
 
