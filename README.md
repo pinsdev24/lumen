@@ -5,8 +5,10 @@ Lumen builds two indexes from the same document, a vector index and a knowledge 
 then routes each question to vector RAG, GraphRAG, or both, and cites every claim back
 to a highlighted passage.
 
-> Status: **M0, foundations.** The stack runs end to end with placeholder pipeline
-> stages. Real ingestion lands in M1. See the [roadmap](#roadmap).
+> Status: **M1, live pipeline.** Upload a PDF and watch it get parsed, chunked two
+> ways, embedded and indexed. Question answering lands in M2. See the [roadmap](#roadmap).
+
+![Pipeline view of an uploaded PDF](docs/images/pipeline-view.png)
 
 ## Why two retrieval strategies
 
@@ -32,8 +34,14 @@ make models               # pulls the local models into Ollama, once (a few GB)
 | GraphQL API and playground | http://localhost:8000/graphql |
 | Neo4j Browser | http://localhost:7474 |
 
-Click **Start dry run** on the home page to watch a run stream through the worker,
-Redis and a GraphQL subscription. `make help` lists every command.
+Drop a PDF on the home page to watch each stage stream live, then browse its chunks
+under both strategies. From the command line:
+
+```bash
+curl -F "file=@paper.pdf" http://localhost:8000/api/documents
+```
+
+`make help` lists every command.
 
 ## Architecture
 

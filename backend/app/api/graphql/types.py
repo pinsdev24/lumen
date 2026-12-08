@@ -4,6 +4,7 @@ from enum import Enum
 import strawberry
 from strawberry.scalars import JSON
 
+from app.db.models import Chunk, ChunkStrategy, DocumentStatus, RunStatus, StageEvent
 from app.pipeline.events import EventKind, PipelineEvent, Stage
 from app.services.health import ServiceHealth
 
@@ -59,4 +60,52 @@ class PipelineEventType:
             progress=event.progress,
             data=JSON(event.data),
             at=event.at,
+        )
+
+    @classmethod
+    def from_model(cls, event: StageEvent) -> "PipelineEventType":
+        return cls(
+            run_id=strawberry.ID(str(event.run_id)),
+            stage=Stage(event.stage),
+            kind=EventKind(event.kind),
+            message=event.message,
+            progress=event.progress,
+            data=JSON(event.data),
+            at=event.at,
+        )
+
+
+ChunkStrategyEnum = strawberry.enum(ChunkStrategy, name="ChunkStrategy")
+DocumentStatusEnum = strawberry.enum(DocumentStatus, name="DocumentStatus")
+RunStatusEnum = strawberry.enum(RunStatus, name="RunStatus")
+
+
+@strawberry.type(name="Chunk")
+class ChunkType:
+    id: strawberry.ID
+    strategy: ChunkStrategyEnum  # type: ignore[valid-type]
+    ordinal: int
+    text: str
+    heading_path: list[str]
+    page_start: int
+    page_end: int
+    token_count: int
+    has_embedding: bool
+    bboxes: JSON = strawberry.field(
+        description="Regions on the page: [{page, x0, top, x1, bottom}] in PDF points."
+    )
+
+    @classmethod
+    def from_model(cls, chunk: Chunk) -> "ChunkType":
+        return cls(
+            id=strawberry.ID(str(chunk.id)),
+            strategy=chunk.strategy,
+            ordinal=chunk.ordinal,
+            text=chunk.text,
+            heading_path=list(chunk.heading_path),
+            page_start=chunk.page_start,
+            page_end=chunk.page_end,
+            token_count=chunk.token_count,
+            has_embedding=chunk.embedding is not None,
+            bboxes=JSON(chunk.bboxes),
         )

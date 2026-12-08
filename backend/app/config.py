@@ -38,6 +38,14 @@ class Settings(BaseSettings):
     demo_mode: bool = False
     demo_daily_budget_usd: float = Field(default=0.03, ge=0)
 
+    # Uploads and chunking.
+    storage_dir: str = "./data/uploads"
+    max_upload_mb: int = Field(default=50, ge=1)
+    fixed_chunk_tokens: int = 300
+    fixed_chunk_overlap: int = 50
+    structure_chunk_tokens: int = 400
+    embed_batch_size: int = 32
+
     cors_origins: list[str] = ["http://localhost:3000"]
     health_timeout_seconds: float = 2.0
 

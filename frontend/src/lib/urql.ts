@@ -1,7 +1,9 @@
 import { Client, cacheExchange, fetchExchange, subscriptionExchange } from "urql";
 import { createClient as createWsClient } from "graphql-ws";
 
-const httpUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/graphql";
+import { GRAPHQL_URL } from "./api";
+
+const httpUrl = GRAPHQL_URL;
 const wsUrl = httpUrl.replace(/^http/, "ws");
 
 export function makeClient(): Client {

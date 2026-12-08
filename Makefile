@@ -31,7 +31,7 @@ migrate: ## Apply database migrations
 
 test: ## Run backend tests and frontend checks
 	cd backend && uv run pytest
-	cd frontend && npm run typecheck && npm run lint
+	cd frontend && npm run typecheck && npm run lint && npm test
 
 lint: ## Lint and type-check everything
 	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app tests

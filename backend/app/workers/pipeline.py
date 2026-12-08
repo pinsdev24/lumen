@@ -1,21 +1,36 @@
-"""The ingestion pipeline as an arq job.
+"""Pipeline runner.
 
-Each stage is a handler registered in STAGE_HANDLERS. The runner emits STARTED and
-COMPLETED (or FAILED) events around every handler, so the live view works the same way
-for every stage. In M0 every handler is a placeholder; M1 replaces parse, chunk, embed
-and index with real implementations, and M3 the graph stages.
+Each stage is a handler. The runner emits STARTED and COMPLETED (or FAILED) events
+around every handler, so the live view works the same way for every stage. Events go
+to the run's Redis Stream for live subscribers and, when the context has a database,
+to `stage_events` so finished runs can be replayed.
 """
 
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.db.models import StageEvent
 from app.pipeline.events import PIPELINE_ORDER, EventKind, PipelineEvent, Stage
 from app.pipeline.publisher import publish
+from app.providers.base import Embedder
+
+
+@dataclass
+class PipelineDeps:
+    """What real stages need. Absent in tests that only exercise the runner."""
+
+    sessions: async_sessionmaker[AsyncSession]
+    embedder: Embedder
+    document_id: UUID
+    pdf_path: Path
+    embed_batch_size: int = 32
 
 
 @dataclass
@@ -23,26 +38,53 @@ class StageContext:
     run_id: UUID
     redis: Redis
     config: dict[str, Any] = field(default_factory=dict)
-    # Outputs of earlier stages, keyed by stage. Later stages read what they need.
+    # Summaries returned by finished stages (what the live view shows), keyed by stage.
     outputs: dict[Stage, Any] = field(default_factory=dict)
+    # In-memory results handed from one stage to the next (for example the parsed PDF).
+    artifacts: dict[str, Any] = field(default_factory=dict)
+    deps: PipelineDeps | None = None
 
-    async def progress(self, stage: Stage, fraction: float, message: str = "") -> None:
-        await publish(
-            self.redis,
+    def require_deps(self) -> PipelineDeps:
+        if self.deps is None:
+            raise RuntimeError("this stage needs pipeline dependencies")
+        return self.deps
+
+    async def emit(self, event: PipelineEvent) -> None:
+        await publish(self.redis, event)
+        if self.deps is not None:
+            async with self.deps.sessions() as session:
+                session.add(
+                    StageEvent(
+                        run_id=event.run_id,
+                        stage=event.stage.value,
+                        kind=event.kind.value,
+                        message=event.message,
+                        progress=event.progress,
+                        data=event.data,
+                        at=event.at,
+                    )
+                )
+                await session.commit()
+
+    async def progress(self, stage: Stage, fraction: float, message: str = "", **data: Any) -> None:
+        await self.emit(
             PipelineEvent(
                 run_id=self.run_id,
                 stage=stage,
                 kind=EventKind.PROGRESS,
-                progress=fraction,
+                progress=round(fraction, 4),
                 message=message,
-            ),
+                data=data,
+            )
         )
 
 
 StageHandler = Callable[[StageContext], Awaitable[dict[str, Any]]]
 
 
-def _placeholder(stage: Stage) -> StageHandler:
+def placeholder(stage: Stage) -> StageHandler:
+    """A stage that only reports progress, used to exercise the runner."""
+
     async def handler(ctx: StageContext) -> dict[str, Any]:
         delay = float(ctx.config.get("placeholder_delay_seconds", 0.0))
         for step in range(1, 5):
@@ -53,47 +95,34 @@ def _placeholder(stage: Stage) -> StageHandler:
     return handler
 
 
-STAGE_HANDLERS: dict[Stage, StageHandler] = {stage: _placeholder(stage) for stage in PIPELINE_ORDER}
+PLACEHOLDER_HANDLERS: dict[Stage, StageHandler] = {s: placeholder(s) for s in PIPELINE_ORDER}
 
 
-async def execute_pipeline(
-    ctx: StageContext, handlers: dict[Stage, StageHandler] | None = None
-) -> bool:
+async def execute_pipeline(ctx: StageContext, handlers: dict[Stage, StageHandler]) -> bool:
     """Run every stage in order. Returns True if the run succeeded."""
-    handlers = handlers or STAGE_HANDLERS
     for index, stage in enumerate(PIPELINE_ORDER):
-        await publish(
-            ctx.redis, PipelineEvent(run_id=ctx.run_id, stage=stage, kind=EventKind.STARTED)
-        )
+        await ctx.emit(PipelineEvent(run_id=ctx.run_id, stage=stage, kind=EventKind.STARTED))
         try:
             result = await handlers[stage](ctx)
         except Exception as exc:
-            await publish(
-                ctx.redis,
+            await ctx.emit(
                 PipelineEvent(
                     run_id=ctx.run_id,
                     stage=stage,
                     kind=EventKind.FAILED,
                     message=f"{type(exc).__name__}: {exc}",
-                ),
+                )
             )
             return False
         ctx.outputs[stage] = result
         is_last = index == len(PIPELINE_ORDER) - 1
-        await publish(
-            ctx.redis,
+        await ctx.emit(
             PipelineEvent(
                 run_id=ctx.run_id,
                 stage=stage,
                 kind=EventKind.COMPLETED,
                 progress=1.0,
                 data={**result, "run_finished": is_last},
-            ),
+            )
         )
     return True
-
-
-async def run_pipeline(arq_ctx: dict[str, Any], run_id: str, config: dict[str, Any]) -> bool:
-    """arq entry point. arq passes its own Redis connection in the job context."""
-    ctx = StageContext(run_id=UUID(run_id), redis=arq_ctx["redis"], config=config)
-    return await execute_pipeline(ctx)

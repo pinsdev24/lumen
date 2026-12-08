@@ -1,5 +1,45 @@
+type Chunk {
+  id: ID!
+  strategy: ChunkStrategy!
+  ordinal: Int!
+  text: String!
+  headingPath: [String!]!
+  pageStart: Int!
+  pageEnd: Int!
+  tokenCount: Int!
+  hasEmbedding: Boolean!
+
+  """Regions on the page: [{page, x0, top, x1, bottom}] in PDF points."""
+  bboxes: JSON!
+}
+
+enum ChunkStrategy {
+  FIXED
+  STRUCTURE
+}
+
 """Date with time (isoformat)"""
 scalar DateTime
+
+type Document {
+  id: ID!
+  filename: String!
+  pageCount: Int
+  status: DocumentStatus!
+  createdAt: DateTime!
+  chunkCount(strategy: ChunkStrategy!): Int!
+  chunks(strategy: ChunkStrategy!, limit: Int! = 50, offset: Int! = 0): [Chunk!]!
+
+  """Runs of this document, newest first."""
+  runs: [PipelineRun!]!
+}
+
+enum DocumentStatus {
+  UPLOADED
+  PROCESSING
+  READY
+  FAILED
+}
 
 enum EventKind {
   STARTED
@@ -27,9 +67,9 @@ scalar JSON @specifiedBy(url: "https://ecma-international.org/wp-content/uploads
 
 type Mutation {
   """
-  Start a pipeline run with placeholder stages, to exercise the queue, worker and event stream end to end. Replaced by document upload in M1.
+  Run the pipeline again for a document, replacing its chunks. Upload new documents with POST /api/documents.
   """
-  startDryRun: ID!
+  reprocessDocument(id: ID!): PipelineRun!
 }
 
 type PipelineEvent {
@@ -42,12 +82,37 @@ type PipelineEvent {
   at: DateTime!
 }
 
+type PipelineRun {
+  id: ID!
+  documentId: ID!
+  status: RunStatus!
+  config: JSON!
+  createdAt: DateTime!
+  startedAt: DateTime
+  finishedAt: DateTime
+
+  """Every persisted event of the run, in order, for replay."""
+  events: [PipelineEvent!]!
+}
+
 type Query {
+  """Documents, newest first."""
+  documents(limit: Int! = 50): [Document!]!
+  document(id: ID!): Document
+  run(id: ID!): PipelineRun
+
   """Status of the API and every dependency it needs."""
   health: Health!
 
   """Pipeline stages in the order the worker runs them."""
   pipelineStages: [Stage!]!
+}
+
+enum RunStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
 }
 
 type ServiceHealth {

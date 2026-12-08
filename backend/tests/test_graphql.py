@@ -28,8 +28,9 @@ def test_pipeline_stages_are_exposed_in_order(client: TestClient) -> None:
     assert body["data"]["pipelineStages"] == [s.name for s in PIPELINE_ORDER]
 
 
-def test_dry_run_reports_a_clear_error_without_a_queue(client: TestClient) -> None:
-    body = client.post("/graphql", json={"query": "mutation { startDryRun }"}).json()
+def test_reprocess_reports_a_clear_error_without_a_queue(client: TestClient) -> None:
+    query = 'mutation { reprocessDocument(id: "00000000-0000-0000-0000-000000000000") { id } }'
+    body = client.post("/graphql", json={"query": query}).json()
     assert body["errors"][0]["message"] == "The job queue is not available."
 
 

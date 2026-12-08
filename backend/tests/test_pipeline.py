@@ -5,7 +5,7 @@ from redis.asyncio import Redis
 
 from app.pipeline.events import PIPELINE_ORDER, EventKind, PipelineEvent, Stage
 from app.pipeline.publisher import subscribe
-from app.workers.pipeline import STAGE_HANDLERS, StageContext, execute_pipeline
+from app.workers.pipeline import PLACEHOLDER_HANDLERS, StageContext, execute_pipeline
 
 
 async def _read_all(redis: Redis, run_id: Any) -> list[PipelineEvent]:
@@ -15,7 +15,7 @@ async def _read_all(redis: Redis, run_id: Any) -> list[PipelineEvent]:
 async def test_every_stage_starts_and_completes_in_order(redis: Redis) -> None:
     run_id = uuid4()
 
-    ok = await execute_pipeline(StageContext(run_id=run_id, redis=redis))
+    ok = await execute_pipeline(StageContext(run_id=run_id, redis=redis), PLACEHOLDER_HANDLERS)
     # Subscribing after the run finished still yields every event: late joiners and
     # reconnecting browsers see the whole run.
     events = await _read_all(redis, run_id)
@@ -32,7 +32,7 @@ async def test_a_failing_stage_ends_the_run(redis: Redis) -> None:
         raise ValueError("unreadable PDF")
 
     run_id = uuid4()
-    handlers = {**STAGE_HANDLERS, Stage.CHUNK: boom}
+    handlers = {**PLACEHOLDER_HANDLERS, Stage.CHUNK: boom}
 
     ok = await execute_pipeline(StageContext(run_id=run_id, redis=redis), handlers)
     events = await _read_all(redis, run_id)

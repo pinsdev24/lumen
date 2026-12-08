@@ -10,8 +10,10 @@ dependencies = [
     "fastapi>=0.165.2",
     "httpx>=0.29.0",
     "neo4j>=6.4.1",
+    "pdfplumber>=0.11.11",
     "pgvector>=0.5.1",
     "pydantic-settings>=2.16.4",
+    "python-multipart>=0.0.34",
     "redis>=5.3.1",
     "sqlalchemy[asyncio]>=2.1.10",
     "strawberry-graphql[fastapi]>=0.345.3",
@@ -21,6 +23,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "fakeredis>=2.41.0",
+    "fpdf2>=2.9.0",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
@@ -43,7 +46,7 @@ exclude = ["migrations/"]
 disable_error_code = ["untyped-decorator"]
 
 [[tool.mypy.overrides]]
-module = ["arq.*", "pgvector.*"]
+module = ["arq.*", "pgvector.*", "asyncpg.*", "pdfplumber.*", "fpdf.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
