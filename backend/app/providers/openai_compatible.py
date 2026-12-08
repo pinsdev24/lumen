@@ -3,10 +3,11 @@ llama.cpp, OpenRouter...), streamed over server-sent events with plain httpx."""
 
 import json
 from collections.abc import AsyncIterator, Sequence
+from typing import Any
 
 import httpx
 
-from app.providers.base import ChatError, ChatMessage, Usage
+from app.providers.base import ChatError, ChatMessage, Usage, parse_json_reply
 
 
 class OpenAICompatibleChat:
@@ -70,6 +71,39 @@ class OpenAICompatibleChat:
         except httpx.HTTPError as exc:
             raise ChatError(f"{self._client.base_url} is unreachable.") from exc
         yield usage or Usage(input_tokens=0, output_tokens=0)
+
+    async def complete_json(
+        self,
+        system: str,
+        messages: Sequence[ChatMessage],
+        schema: dict[str, Any],
+        *,
+        max_tokens: int,
+    ) -> tuple[dict[str, Any], Usage]:
+        body = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}]
+            + [{"role": m.role, "content": m.content} for m in messages],
+            "temperature": 0,
+            "max_tokens": max_tokens,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "output", "schema": schema, "strict": True},
+            },
+        }
+        try:
+            response = await self._client.post("chat/completions", json=body)
+        except httpx.HTTPError as exc:
+            raise ChatError(f"{self._client.base_url} is unreachable.") from exc
+        if response.status_code >= 400:
+            raise ChatError(
+                f"{self._client.base_url} returned {response.status_code}: {response.text}"
+            )
+        payload = response.json()
+        raw = payload.get("usage") or {}
+        usage = Usage(int(raw.get("prompt_tokens", 0)), int(raw.get("completion_tokens", 0)))
+        content = (payload.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+        return parse_json_reply(content), usage
 
     async def aclose(self) -> None:
         await self._client.aclose()

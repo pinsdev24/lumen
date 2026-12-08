@@ -24,6 +24,14 @@ like [2]. Cite several passages as [1][3]. Only cite numbers that appear in the 
 - Be concise: a short paragraph, or a short list when the question asks for several items.
 - Answer in the language of the question."""
 
+GRAPH_SYSTEM_PROMPT = (
+    SYSTEM_PROMPT
+    + """
+- You also get notes from a knowledge graph built from the document: entities, \
+relations and community reports. Use them to connect facts and to see the big picture, \
+but cite only the numbered passages, never the notes."""
+)
+
 NO_CONTEXT_ANSWER = "I could not find anything in this document that answers the question."
 
 _CITATION = re.compile(r"\[(\d{1,3}(?:\s*[,;]\s*\d{1,3})*)\]")
@@ -40,9 +48,12 @@ def format_passage(number: int, candidate: Candidate) -> str:
     return f"{header}\n{candidate.text.strip()}"
 
 
-def build_messages(question: str, passages: Sequence[Candidate]) -> list[ChatMessage]:
+def build_messages(
+    question: str, passages: Sequence[Candidate], notes: str = ""
+) -> list[ChatMessage]:
     context = "\n\n".join(format_passage(i, c) for i, c in enumerate(passages, start=1))
-    user = f"Passages:\n\n{context}\n\nQuestion: {question.strip()}"
+    graph = f"Knowledge graph notes (do not cite):\n{notes.strip()}\n\n" if notes else ""
+    user = f"{graph}Passages:\n\n{context}\n\nQuestion: {question.strip()}"
     return [ChatMessage(role="user", content=user)]
 
 

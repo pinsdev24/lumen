@@ -1,3 +1,17 @@
+enum AnswerMode {
+  VECTOR
+  GRAPH_LOCAL
+  GRAPH_GLOBAL
+}
+
+"""The part of the knowledge graph a graph answer used."""
+type AnswerPath {
+  entities: [PathEntity!]!
+  relations: [PathRelation!]!
+  communities: [PathCommunity!]!
+  notes: String!
+}
+
 type Chunk {
   id: ID!
   strategy: ChunkStrategy!
@@ -23,14 +37,37 @@ type Citation {
   chunkId: ID!
 }
 
+type Community {
+  id: ID!
+  level: Int!
+  title: String!
+  summary: String!
+  findings: [Finding!]!
+  rating: Float!
+  weight: Float!
+  size: Int!
+  parentId: ID
+  entityIds: [ID!]!
+
+  """Member entities, most mentioned first."""
+  entities(limit: Int! = 50): [Entity!]!
+  parent: Community
+}
+
 """Date with time (isoformat)"""
 scalar DateTime
+
+enum Direction {
+  OUTGOING
+  INCOMING
+}
 
 type Document {
   id: ID!
   filename: String!
   pageCount: Int
   status: DocumentStatus!
+  graphStatus: GraphStatus!
   createdAt: DateTime!
   chunkCount(strategy: ChunkStrategy!): Int!
   chunks(strategy: ChunkStrategy!, limit: Int! = 50, offset: Int! = 0): [Chunk!]!
@@ -40,6 +77,9 @@ type Document {
 
   """Questions asked about this document, newest first."""
   questions(limit: Int! = 20): [Question!]!
+
+  """The document's knowledge graph in Neo4j."""
+  graph: KnowledgeGraph!
 }
 
 enum DocumentStatus {
@@ -49,11 +89,51 @@ enum DocumentStatus {
   FAILED
 }
 
+type Entity {
+  id: ID!
+  name: String!
+  type: String!
+  description: String!
+  aliases: [String!]!
+
+  """Mentions across chunks, after resolution."""
+  mentions: Int!
+  degree: Int!
+  communityIds: [ID!]!
+  chunkIds: [ID!]!
+
+  """Relations to other entities, strongest first."""
+  relations: [EntityRelation!]!
+  communities: [Community!]!
+
+  """The passages this entity was extracted from (Postgres)."""
+  sourceChunks: [Chunk!]!
+}
+
+type EntityRelation {
+  relation: Relation!
+  direction: Direction!
+  other: Entity!
+}
+
 enum EventKind {
   STARTED
   PROGRESS
   COMPLETED
   FAILED
+}
+
+type Finding {
+  summary: String!
+  explanation: String!
+}
+
+enum GraphStatus {
+  PENDING
+  BUILDING
+  READY
+  FAILED
+  SKIPPED
 }
 
 type Health {
@@ -73,6 +153,20 @@ The `JSON` scalar type represents JSON values as specified by [ECMA-404](https:/
 """
 scalar JSON @specifiedBy(url: "https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf")
 
+type KnowledgeGraph {
+  documentId: ID!
+  status: GraphStatus!
+
+  """Every entity, most mentioned first."""
+  entities: [Entity!]!
+
+  """Every relation, strongest first."""
+  relations: [Relation!]!
+
+  """Communities, coarse level last; filter with level."""
+  communities(level: Int = null): [Community!]!
+}
+
 type Mutation {
   """
   Run the pipeline again for a document, replacing its chunks. Upload new documents with POST /api/documents.
@@ -82,7 +176,39 @@ type Mutation {
   """
   Ask a question about a processed document. The answer streams through the questionEvents subscription.
   """
-  askQuestion(documentId: ID!, question: String!, strategy: ChunkStrategy! = STRUCTURE): Question!
+  askQuestion(documentId: ID!, question: String!, strategy: ChunkStrategy! = STRUCTURE, mode: AnswerMode! = VECTOR): Question!
+}
+
+type PathCommunity {
+  id: ID!
+  title: String!
+  level: Int!
+  summary: String!
+  relevance: Float!
+
+  """Map-step points (global search)."""
+  points: [String!]!
+}
+
+type PathEntity {
+  id: ID!
+  name: String!
+  type: String!
+  description: String!
+
+  """Similarity to the question (seeds)."""
+  score: Float
+
+  """Found by the question; else a neighbour."""
+  seed: Boolean!
+}
+
+type PathRelation {
+  id: ID!
+  sourceId: ID!
+  targetId: ID!
+  description: String!
+  weight: Float!
 }
 
 type PipelineEvent {
@@ -114,6 +240,8 @@ type Query {
   document(id: ID!): Document
   run(id: ID!): PipelineRun
   question(id: ID!): Question
+  entity(id: ID!): Entity
+  community(id: ID!): Community
 
   """Status of the API and every dependency it needs."""
   health: Health!
@@ -127,8 +255,10 @@ type Question {
   documentId: ID!
   text: String!
   strategy: ChunkStrategy!
+  mode: AnswerMode!
   status: QuestionStatus!
   answer: String!
+  answerPath: AnswerPath
   citations: [Citation!]!
 
   """Numbers the model cited that match no passage."""
@@ -179,6 +309,15 @@ enum QuestionStatus {
   GENERATING
   ANSWERED
   FAILED
+}
+
+type Relation {
+  id: ID!
+  sourceId: ID!
+  targetId: ID!
+  description: String!
+  weight: Float!
+  chunkIds: [ID!]!
 }
 
 """One chunk the retrievers returned, with its score at each step."""

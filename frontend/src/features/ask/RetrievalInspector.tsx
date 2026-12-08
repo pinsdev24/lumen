@@ -3,6 +3,11 @@
 import type { Candidate, QuestionData } from "./state";
 
 const STEP_LABELS: Record<string, string> = {
+  entity_search: "Entity search",
+  graph_walk: "Graph walk",
+  load_communities: "Load communities",
+  map: "Map over reports",
+  load_chunks: "Load passages",
   embed_query: "Embed question",
   dense: "Vector search",
   keyword: "Keyword search",
@@ -88,6 +93,54 @@ export function RetrievalInspector({ question, active, onSelect }: Props) {
   const params = question.retrievalParams as Record<string, unknown> | undefined;
 
   if (rows.length === 0) return <p className="text-sm text-muted">No candidates were found.</p>;
+  if (question.mode !== "VECTOR") {
+    return (
+      <div className="space-y-3">
+        <p className="text-xs text-muted">
+          {question.mode === "GRAPH_LOCAL"
+            ? "Passages ranked by how strongly they mention the entities found from the question and support the relations walked."
+            : "Passages behind the most relevant communities, ranked by the map-step scores."}{" "}
+          Click a row to see it in the PDF.
+        </p>
+        <div className="overflow-x-auto rounded-xl border border-border">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-border/40 text-muted">
+              <tr>
+                <th className="px-3 py-2 font-medium">Passage</th>
+                <th className="px-3 py-2 font-medium">Text</th>
+                <th className="px-3 py-2 font-medium">Graph score</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((c) => (
+                <tr
+                  key={c.chunkId}
+                  onClick={() => onSelect(c)}
+                  className={`cursor-pointer border-t border-border align-top hover:bg-border/30 ${
+                    active === c.chunkId ? "bg-accent/10" : ""
+                  }`}
+                >
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    <span className="rounded bg-accent/15 px-1.5 font-medium text-accent">[{c.passageNumber}]</span>
+                    <div className="mt-1 text-muted">p. {c.pageStart}</div>
+                  </td>
+                  <td className="max-w-md px-3 py-2">
+                    {c.headingPath.length > 0 && (
+                      <div className="mb-0.5 truncate text-muted">{c.headingPath.join(" › ")}</div>
+                    )}
+                    <div className="line-clamp-2">{c.text}</div>
+                  </td>
+                  <td className="px-3 py-2 tabular-nums">
+                    {Number.isInteger(c.fusedScore) ? c.fusedScore : c.fusedScore.toFixed(3)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted">

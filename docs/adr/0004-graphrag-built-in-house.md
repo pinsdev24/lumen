@@ -13,7 +13,7 @@ streamed to the live view, swapped, or measured individually.
 
 Implement extraction (structured output), entity resolution, Leiden community detection,
 community summaries, and local and global search as Lumen's own pipeline stages.
-Use proven building blocks (igraph and leidenalg) for the algorithms.
+Use proven building blocks for the algorithms (networkx for Leiden, see ADR 0008).
 
 ## Consequences
 

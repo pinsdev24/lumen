@@ -1,9 +1,10 @@
 """Provider protocols. Every model dependency sits behind one of these interfaces, so
 Ollama, Claude or any OpenAI-compatible API is a configuration change."""
 
+import json
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,6 +21,21 @@ class Usage:
 
 class ChatError(RuntimeError):
     """A chat provider failed in a way the user should read (unreachable, refused...)."""
+
+
+def parse_json_reply(text: str) -> dict[str, Any]:
+    """Parse a structured reply. Providers constrain output to the schema, but a local
+    model can still wrap it in a code fence or stop early; both become a ChatError."""
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.strip("`").removeprefix("json").strip()
+    try:
+        value = json.loads(cleaned)
+    except json.JSONDecodeError as exc:
+        raise ChatError(f"The model returned invalid JSON: {exc}") from exc
+    if not isinstance(value, dict):
+        raise ChatError("The model returned JSON that is not an object.")
+    return value
 
 
 @runtime_checkable
@@ -43,6 +59,17 @@ class ChatModel(Protocol):
         self, system: str, messages: Sequence[ChatMessage], *, max_tokens: int
     ) -> AsyncIterator[str | Usage]:
         """Yield the answer as text deltas, then one Usage once the reply is complete."""
+        ...
+
+    async def complete_json(
+        self,
+        system: str,
+        messages: Sequence[ChatMessage],
+        schema: dict[str, Any],
+        *,
+        max_tokens: int,
+    ) -> tuple[dict[str, Any], Usage]:
+        """A reply constrained to a JSON Schema (graph extraction, community reports)."""
         ...
 
     async def aclose(self) -> None: ...

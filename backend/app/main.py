@@ -32,7 +32,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     queue = await create_pool(RedisSettings.from_dsn(settings.redis_url))
     graph = make_driver(settings.neo4j_uri, settings.neo4j_user, settings.neo4j_password)
     try:
-        await ensure_schema(graph)
+        await ensure_schema(graph, settings.embedding_dimensions)
     except Exception as exc:  # Neo4j may still be starting; the health query reports it
         logger.warning("Neo4j schema setup skipped: %s", exc)
     app.state.resources = AppResources(
@@ -40,6 +40,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         redis=redis,
         queue=queue,
         sessions=make_sessionmaker(engine),
+        graph=graph,
         health_checks={
             "postgres": postgres_check(engine),
             "redis": redis_check(redis),

@@ -12,13 +12,105 @@ from strawberry.types import Info
 from app.api.graphql.context import Context
 from app.api.graphql.documents import sessions
 from app.api.graphql.types import ChunkStrategyEnum
-from app.db.models import Question, QuestionStatus
+from app.db.models import AnswerMode, Question, QuestionStatus
 from app.generation.events import QuestionEvent, QuestionEventKind
 
 QuestionStatusEnum = strawberry.enum(QuestionStatus, name="QuestionStatus")
+AnswerModeEnum = strawberry.enum(AnswerMode, name="AnswerMode")
 QuestionEventKindEnum = strawberry.enum(QuestionEventKind, name="QuestionEventKind")
 
-TIMING_ORDER = ["embed_query", "dense", "keyword", "fusion", "rerank", "first_token", "generate"]
+TIMING_ORDER = [
+    "embed_query",
+    "dense",
+    "keyword",
+    "fusion",
+    "rerank",
+    "entity_search",
+    "graph_walk",
+    "load_communities",
+    "map",
+    "load_chunks",
+    "first_token",
+    "generate",
+]
+
+
+@strawberry.type
+class PathEntity:
+    id: strawberry.ID
+    name: str
+    type: str
+    description: str
+    score: float | None = strawberry.field(description="Similarity to the question (seeds).")
+    seed: bool = strawberry.field(description="Found by the question; else a neighbour.")
+
+
+@strawberry.type
+class PathRelation:
+    id: strawberry.ID
+    source_id: strawberry.ID
+    target_id: strawberry.ID
+    description: str
+    weight: float
+
+
+@strawberry.type
+class PathCommunity:
+    id: strawberry.ID
+    title: str
+    level: int
+    summary: str
+    relevance: float
+    points: list[str] = strawberry.field(description="Map-step points (global search).")
+
+
+@strawberry.type(description="The part of the knowledge graph a graph answer used.")
+class AnswerPath:
+    entities: list[PathEntity]
+    relations: list[PathRelation]
+    communities: list[PathCommunity]
+    notes: str
+
+    @classmethod
+    def from_retrieval(cls, retrieval: dict[str, Any]) -> "AnswerPath | None":
+        graph = retrieval.get("graph")
+        if not graph:
+            return None
+        return cls(
+            entities=[
+                PathEntity(
+                    id=strawberry.ID(e["id"]),
+                    name=e["name"],
+                    type=e["type"],
+                    description=e.get("description", ""),
+                    score=e.get("score"),
+                    seed=bool(e.get("seed")),
+                )
+                for e in graph.get("entities", [])
+            ],
+            relations=[
+                PathRelation(
+                    id=strawberry.ID(r["id"]),
+                    source_id=strawberry.ID(r["source_id"]),
+                    target_id=strawberry.ID(r["target_id"]),
+                    description=r.get("description", ""),
+                    weight=float(r.get("weight", 0)),
+                )
+                for r in graph.get("relations", [])
+            ],
+            communities=[
+                PathCommunity(
+                    id=strawberry.ID(c["id"]),
+                    title=c.get("title", ""),
+                    level=int(c.get("level", 0)),
+                    summary=c.get("summary", ""),
+                    relevance=float(c.get("relevance", 0)),
+                    points=list(c.get("points", [])),
+                )
+                for c in graph.get("communities", [])
+            ],
+            notes=str(retrieval.get("notes", "")),
+        )
 
 
 @strawberry.type(description="One chunk the retrievers returned, with its score at each step.")
@@ -90,8 +182,10 @@ class QuestionType:
     document_id: strawberry.ID
     text: str
     strategy: ChunkStrategyEnum  # type: ignore[valid-type]
+    mode: AnswerModeEnum  # type: ignore[valid-type]
     status: QuestionStatusEnum  # type: ignore[valid-type]
     answer: str
+    answer_path: AnswerPath | None
     citations: list[Citation]
     invalid_citations: list[int] = strawberry.field(
         description="Numbers the model cited that match no passage."
@@ -126,8 +220,10 @@ class QuestionType:
             document_id=strawberry.ID(str(q.document_id)),
             text=q.text,
             strategy=q.strategy,
+            mode=q.mode,
             status=q.status,
             answer=q.answer,
+            answer_path=AnswerPath.from_retrieval(retrieval),
             citations=[
                 Citation(n=c["n"], chunk_id=strawberry.ID(c["chunk_id"])) for c in q.citations or []
             ],

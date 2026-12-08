@@ -6,7 +6,14 @@ from arq.connections import ArqRedis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.db.models import ChunkStrategy, Document, DocumentStatus, Question
+from app.db.models import (
+    AnswerMode,
+    ChunkStrategy,
+    Document,
+    DocumentStatus,
+    GraphStatus,
+    Question,
+)
 
 
 class InvalidQuestion(ValueError):
@@ -20,6 +27,7 @@ async def ask(
     document_id: uuid.UUID,
     text: str,
     strategy: ChunkStrategy = ChunkStrategy.STRUCTURE,
+    mode: AnswerMode = AnswerMode.VECTOR,
 ) -> Question:
     text = text.strip()
     if not text:
@@ -31,8 +39,12 @@ async def ask(
         raise InvalidQuestion("Document not found.")
     if document.status is not DocumentStatus.READY:
         raise InvalidQuestion("The document is still being processed.")
+    if mode is not AnswerMode.VECTOR and document.graph_status is not GraphStatus.READY:
+        raise InvalidQuestion(
+            f"The knowledge graph is {document.graph_status.value}; graph answers need it ready."
+        )
 
-    question = Question(document_id=document_id, text=text, strategy=strategy)
+    question = Question(document_id=document_id, text=text, strategy=strategy, mode=mode)
     session.add(question)
     await session.commit()
     await queue.enqueue_job("answer_question", str(question.id))
