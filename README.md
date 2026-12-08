@@ -5,10 +5,12 @@ Lumen builds two indexes from the same document, a vector index and a knowledge 
 then routes each question to vector RAG, GraphRAG, or both, and cites every claim back
 to a highlighted passage.
 
-> Status: **M1, live pipeline.** Upload a PDF and watch it get parsed, chunked two
-> ways, embedded and indexed. Question answering lands in M2. See the [roadmap](#roadmap).
+> Status: **M2, cited answers.** Upload a PDF, watch it get parsed, chunked, embedded
+> and indexed, then ask questions: answers stream in with citations that open the exact
+> passage in the PDF, next to an inspector showing every candidate's scores. GraphRAG
+> lands in M3. See the [roadmap](#roadmap).
 
-![Pipeline view of an uploaded PDF](docs/images/pipeline-view.png)
+![A cited answer with the retrieval inspector and the highlighted passage](docs/images/ask-answer.png)
 
 ## Why two retrieval strategies
 
@@ -34,8 +36,18 @@ make models               # pulls the local models into Ollama, once (a few GB)
 | GraphQL API and playground | http://localhost:8000/graphql |
 | Neo4j Browser | http://localhost:7474 |
 
-Drop a PDF on the home page to watch each stage stream live, then browse its chunks
-under both strategies. From the command line:
+Drop a PDF on the home page to watch each stage stream live. When it is ready, ask a
+question in the **Ask** tab: click a citation to see its passage highlighted in the PDF,
+and read the retrieval inspector to see why each passage was used. **Pipeline** replays
+the ingestion run and **Chunks** browses both chunking strategies.
+
+To answer with Claude instead of the local model, set `LLM_PROVIDER=anthropic` and
+`ANTHROPIC_API_KEY` in `.env` (any OpenAI-compatible server works too, see
+[`.env.example`](.env.example)).
+
+![Pipeline view of an uploaded PDF](docs/images/pipeline-view.png)
+
+From the command line:
 
 ```bash
 curl -F "file=@paper.pdf" http://localhost:8000/api/documents
@@ -60,8 +72,9 @@ Details in [docs/architecture.md](docs/architecture.md); reasoning in
 | API | FastAPI, Strawberry GraphQL (subscriptions over WebSocket) |
 | Jobs | arq on Redis, one event stream per run |
 | Storage | Postgres 16 + pgvector + full-text; Neo4j 5 for the graph |
+| Retrieval | Dense + keyword, RRF, fastembed cross-encoder (ONNX) |
 | Models | Ollama by default; Claude or OpenAI-compatible by env var |
-| Frontend | Next.js, TypeScript, urql, GraphQL Codegen, Tailwind |
+| Frontend | Next.js, TypeScript, urql, GraphQL Codegen, Tailwind, pdf.js |
 
 ## Development
 

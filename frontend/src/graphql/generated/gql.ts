@@ -14,6 +14,11 @@ import type { TypedDocumentNode as DocumentNode } from '@graphql-typed-document-
  * Learn more about it here: https://the-guild.dev/graphql/codegen/plugins/presets/preset-client#reducing-bundle-size
  */
 type Documents = {
+    "\n  fragment QuestionFields on Question {\n    id\n    text\n    strategy\n    status\n    answer\n    error\n    provider\n    model\n    reranker\n    rerankerError\n    retrievalParams\n    createdAt\n    citations {\n      n\n      chunkId\n    }\n    invalidCitations\n    candidates {\n      chunkId\n      ordinal\n      text\n      headingPath\n      pageStart\n      pageEnd\n      bboxes\n      denseRank\n      denseScore\n      keywordRank\n      keywordScore\n      fusedRank\n      fusedScore\n      rerankRank\n      rerankScore\n      selected\n      passageNumber\n    }\n    timings {\n      step\n      ms\n    }\n    usage {\n      inputTokens\n      outputTokens\n    }\n  }\n": typeof types.QuestionFieldsFragmentDoc,
+    "\n  query QuestionDetail($id: ID!) {\n    question(id: $id) {\n      ...QuestionFields\n    }\n  }\n": typeof types.QuestionDetailDocument,
+    "\n  subscription QuestionEvents($questionId: ID!) {\n    questionEvents(questionId: $questionId) {\n      kind\n      message\n      text\n      question {\n        ...QuestionFields\n      }\n    }\n  }\n": typeof types.QuestionEventsDocument,
+    "\n  mutation AskQuestion($documentId: ID!, $question: String!, $strategy: ChunkStrategy!) {\n    askQuestion(documentId: $documentId, question: $question, strategy: $strategy) {\n      id\n      text\n      status\n      createdAt\n    }\n  }\n": typeof types.AskQuestionDocument,
+    "\n  query QuestionHistory($documentId: ID!) {\n    document(id: $documentId) {\n      id\n      questions(limit: 20) {\n        id\n        text\n        status\n        createdAt\n      }\n    }\n  }\n": typeof types.QuestionHistoryDocument,
     "\n  query DocumentChunks($id: ID!, $strategy: ChunkStrategy!, $limit: Int!, $offset: Int!) {\n    document(id: $id) {\n      id\n      structureCount: chunkCount(strategy: STRUCTURE)\n      fixedCount: chunkCount(strategy: FIXED)\n      chunks(strategy: $strategy, limit: $limit, offset: $offset) {\n        id\n        ordinal\n        text\n        headingPath\n        pageStart\n        pageEnd\n        tokenCount\n        hasEmbedding\n      }\n    }\n  }\n": typeof types.DocumentChunksDocument,
     "\n  query Documents {\n    documents(limit: 20) {\n      id\n      filename\n      status\n      pageCount\n      createdAt\n    }\n  }\n": typeof types.DocumentsDocument,
     "\n  query DocumentOverview($id: ID!) {\n    document(id: $id) {\n      id\n      filename\n      status\n      pageCount\n      runs {\n        id\n        status\n        createdAt\n      }\n    }\n  }\n": typeof types.DocumentOverviewDocument,
@@ -23,6 +28,11 @@ type Documents = {
     "\n  query Health {\n    health {\n      status\n      version\n      demoMode\n      services {\n        name\n        ok\n        latencyMs\n        detail\n      }\n    }\n  }\n": typeof types.HealthDocument,
 };
 const documents: Documents = {
+    "\n  fragment QuestionFields on Question {\n    id\n    text\n    strategy\n    status\n    answer\n    error\n    provider\n    model\n    reranker\n    rerankerError\n    retrievalParams\n    createdAt\n    citations {\n      n\n      chunkId\n    }\n    invalidCitations\n    candidates {\n      chunkId\n      ordinal\n      text\n      headingPath\n      pageStart\n      pageEnd\n      bboxes\n      denseRank\n      denseScore\n      keywordRank\n      keywordScore\n      fusedRank\n      fusedScore\n      rerankRank\n      rerankScore\n      selected\n      passageNumber\n    }\n    timings {\n      step\n      ms\n    }\n    usage {\n      inputTokens\n      outputTokens\n    }\n  }\n": types.QuestionFieldsFragmentDoc,
+    "\n  query QuestionDetail($id: ID!) {\n    question(id: $id) {\n      ...QuestionFields\n    }\n  }\n": types.QuestionDetailDocument,
+    "\n  subscription QuestionEvents($questionId: ID!) {\n    questionEvents(questionId: $questionId) {\n      kind\n      message\n      text\n      question {\n        ...QuestionFields\n      }\n    }\n  }\n": types.QuestionEventsDocument,
+    "\n  mutation AskQuestion($documentId: ID!, $question: String!, $strategy: ChunkStrategy!) {\n    askQuestion(documentId: $documentId, question: $question, strategy: $strategy) {\n      id\n      text\n      status\n      createdAt\n    }\n  }\n": types.AskQuestionDocument,
+    "\n  query QuestionHistory($documentId: ID!) {\n    document(id: $documentId) {\n      id\n      questions(limit: 20) {\n        id\n        text\n        status\n        createdAt\n      }\n    }\n  }\n": types.QuestionHistoryDocument,
     "\n  query DocumentChunks($id: ID!, $strategy: ChunkStrategy!, $limit: Int!, $offset: Int!) {\n    document(id: $id) {\n      id\n      structureCount: chunkCount(strategy: STRUCTURE)\n      fixedCount: chunkCount(strategy: FIXED)\n      chunks(strategy: $strategy, limit: $limit, offset: $offset) {\n        id\n        ordinal\n        text\n        headingPath\n        pageStart\n        pageEnd\n        tokenCount\n        hasEmbedding\n      }\n    }\n  }\n": types.DocumentChunksDocument,
     "\n  query Documents {\n    documents(limit: 20) {\n      id\n      filename\n      status\n      pageCount\n      createdAt\n    }\n  }\n": types.DocumentsDocument,
     "\n  query DocumentOverview($id: ID!) {\n    document(id: $id) {\n      id\n      filename\n      status\n      pageCount\n      runs {\n        id\n        status\n        createdAt\n      }\n    }\n  }\n": types.DocumentOverviewDocument,
@@ -46,6 +56,26 @@ const documents: Documents = {
  */
 export function graphql(source: string): unknown;
 
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment QuestionFields on Question {\n    id\n    text\n    strategy\n    status\n    answer\n    error\n    provider\n    model\n    reranker\n    rerankerError\n    retrievalParams\n    createdAt\n    citations {\n      n\n      chunkId\n    }\n    invalidCitations\n    candidates {\n      chunkId\n      ordinal\n      text\n      headingPath\n      pageStart\n      pageEnd\n      bboxes\n      denseRank\n      denseScore\n      keywordRank\n      keywordScore\n      fusedRank\n      fusedScore\n      rerankRank\n      rerankScore\n      selected\n      passageNumber\n    }\n    timings {\n      step\n      ms\n    }\n    usage {\n      inputTokens\n      outputTokens\n    }\n  }\n"): (typeof documents)["\n  fragment QuestionFields on Question {\n    id\n    text\n    strategy\n    status\n    answer\n    error\n    provider\n    model\n    reranker\n    rerankerError\n    retrievalParams\n    createdAt\n    citations {\n      n\n      chunkId\n    }\n    invalidCitations\n    candidates {\n      chunkId\n      ordinal\n      text\n      headingPath\n      pageStart\n      pageEnd\n      bboxes\n      denseRank\n      denseScore\n      keywordRank\n      keywordScore\n      fusedRank\n      fusedScore\n      rerankRank\n      rerankScore\n      selected\n      passageNumber\n    }\n    timings {\n      step\n      ms\n    }\n    usage {\n      inputTokens\n      outputTokens\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query QuestionDetail($id: ID!) {\n    question(id: $id) {\n      ...QuestionFields\n    }\n  }\n"): (typeof documents)["\n  query QuestionDetail($id: ID!) {\n    question(id: $id) {\n      ...QuestionFields\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  subscription QuestionEvents($questionId: ID!) {\n    questionEvents(questionId: $questionId) {\n      kind\n      message\n      text\n      question {\n        ...QuestionFields\n      }\n    }\n  }\n"): (typeof documents)["\n  subscription QuestionEvents($questionId: ID!) {\n    questionEvents(questionId: $questionId) {\n      kind\n      message\n      text\n      question {\n        ...QuestionFields\n      }\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation AskQuestion($documentId: ID!, $question: String!, $strategy: ChunkStrategy!) {\n    askQuestion(documentId: $documentId, question: $question, strategy: $strategy) {\n      id\n      text\n      status\n      createdAt\n    }\n  }\n"): (typeof documents)["\n  mutation AskQuestion($documentId: ID!, $question: String!, $strategy: ChunkStrategy!) {\n    askQuestion(documentId: $documentId, question: $question, strategy: $strategy) {\n      id\n      text\n      status\n      createdAt\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query QuestionHistory($documentId: ID!) {\n    document(id: $documentId) {\n      id\n      questions(limit: 20) {\n        id\n        text\n        status\n        createdAt\n      }\n    }\n  }\n"): (typeof documents)["\n  query QuestionHistory($documentId: ID!) {\n    document(id: $documentId) {\n      id\n      questions(limit: 20) {\n        id\n        text\n        status\n        createdAt\n      }\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

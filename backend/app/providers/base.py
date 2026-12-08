@@ -1,6 +1,5 @@
 """Provider protocols. Every model dependency sits behind one of these interfaces, so
-Ollama, Claude or any OpenAI-compatible API is a configuration change. Implementations
-arrive with the milestones that need them (embeddings in M1, generation in M2)."""
+Ollama, Claude or any OpenAI-compatible API is a configuration change."""
 
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
@@ -9,7 +8,7 @@ from typing import Protocol, runtime_checkable
 
 @dataclass(frozen=True, slots=True)
 class ChatMessage:
-    role: str  # "system" | "user" | "assistant"
+    role: str  # "user" | "assistant"; the system prompt is passed separately
     content: str
 
 
@@ -17,6 +16,10 @@ class ChatMessage:
 class Usage:
     input_tokens: int
     output_tokens: int
+
+
+class ChatError(RuntimeError):
+    """A chat provider failed in a way the user should read (unreachable, refused...)."""
 
 
 @runtime_checkable
@@ -33,12 +36,13 @@ class Reranker(Protocol):
 
 @runtime_checkable
 class ChatModel(Protocol):
-    name: str
+    provider: str
+    model: str
 
-    def stream(self, messages: Sequence[ChatMessage]) -> AsyncIterator[str]: ...
-
-    async def complete_json(
-        self, messages: Sequence[ChatMessage], schema: dict[str, object]
-    ) -> tuple[dict[str, object], Usage]:
-        """Structured output, used for entity and relation extraction."""
+    def stream(
+        self, system: str, messages: Sequence[ChatMessage], *, max_tokens: int
+    ) -> AsyncIterator[str | Usage]:
+        """Yield the answer as text deltas, then one Usage once the reply is complete."""
         ...
+
+    async def aclose(self) -> None: ...

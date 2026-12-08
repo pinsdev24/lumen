@@ -1,13 +1,14 @@
-"""Publish pipeline events and read them back as an async stream.
+"""Publish events to Redis Streams and read them back as async iterators.
 
-Events go to a Redis Stream per run rather than plain pub/sub. A subscriber reads the
-stream from the beginning, so a browser that subscribes a moment after the run starts
-(or reconnects mid-run) still receives every event, in order, exactly once.
+Events go to one stream per subject (a pipeline run, a question) rather than plain
+pub/sub. A subscriber reads from the start, so a browser that subscribes a moment late
+(or reconnects mid-stream) still receives every event, in order, exactly once.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from uuid import UUID
 
+from pydantic import BaseModel
 from redis.asyncio import Redis
 
 from app.pipeline.events import EventKind, PipelineEvent, run_channel
@@ -16,10 +17,34 @@ STREAM_TTL_SECONDS = 24 * 60 * 60
 STREAM_MAX_LEN = 10_000
 
 
-async def publish(redis: Redis, event: PipelineEvent) -> None:
-    key = run_channel(event.run_id)
+async def append(redis: Redis, key: str, event: BaseModel) -> None:
     await redis.xadd(key, {"event": event.model_dump_json()}, maxlen=STREAM_MAX_LEN)
     await redis.expire(key, STREAM_TTL_SECONDS)
+
+
+async def read_stream[E: BaseModel](
+    redis: Redis,
+    key: str,
+    model: type[E],
+    is_terminal: Callable[[E], bool],
+    *,
+    block_ms: int = 5_000,
+) -> AsyncIterator[E]:
+    """Yield every event of a stream from its first one, until a terminal event."""
+    last_id = "0-0"
+    while True:
+        response = await redis.xread({key: last_id}, block=block_ms, count=200)
+        for _stream, entries in response:
+            for entry_id, fields in entries:
+                last_id = entry_id
+                event = model.model_validate_json(fields["event"])
+                yield event
+                if is_terminal(event):
+                    return
+
+
+async def publish(redis: Redis, event: PipelineEvent) -> None:
+    await append(redis, run_channel(event.run_id), event)
 
 
 def is_terminal(event: PipelineEvent) -> bool:
@@ -27,18 +52,6 @@ def is_terminal(event: PipelineEvent) -> bool:
     return event.kind is EventKind.FAILED or bool(event.data.get("run_finished"))
 
 
-async def subscribe(
-    redis: Redis, run_id: UUID, *, block_ms: int = 5_000
-) -> AsyncIterator[PipelineEvent]:
-    """Yield every event of a run from its first one, until the run ends."""
-    key = run_channel(run_id)
-    last_id = "0-0"
-    while True:
-        response = await redis.xread({key: last_id}, block=block_ms, count=100)
-        for _stream, entries in response:
-            for entry_id, fields in entries:
-                last_id = entry_id
-                event = PipelineEvent.model_validate_json(fields["event"])
-                yield event
-                if is_terminal(event):
-                    return
+def subscribe(redis: Redis, run_id: UUID, *, block_ms: int = 5_000) -> AsyncIterator[PipelineEvent]:
+    """Every event of a pipeline run from its first one, until the run ends."""
+    return read_stream(redis, run_channel(run_id), PipelineEvent, is_terminal, block_ms=block_ms)

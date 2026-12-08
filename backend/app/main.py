@@ -74,6 +74,9 @@ def create_app(settings: Settings | None = None, *, use_lifespan: bool = True) -
         schema,
         context_getter=get_context,
         subscription_protocols=[GRAPHQL_TRANSPORT_WS_PROTOCOL],
+        # Strawberry rejects cross-origin WebSockets unless the origin is listed; the
+        # web app runs on another port, so it needs the same allow-list as CORS.
+        allowed_origins=settings.cors_origins,
     )
     app.include_router(graphql, prefix="/graphql")
     app.include_router(rest_router)

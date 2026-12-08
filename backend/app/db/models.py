@@ -53,6 +53,14 @@ class ChunkStrategy(enum.StrEnum):
     STRUCTURE = "structure"
 
 
+class QuestionStatus(enum.StrEnum):
+    QUEUED = "queued"
+    RETRIEVING = "retrieving"
+    GENERATING = "generating"
+    ANSWERED = "answered"
+    FAILED = "failed"
+
+
 class Document(Base):
     __tablename__ = "documents"
 
@@ -68,6 +76,9 @@ class Document(Base):
 
     chunks: Mapped[list["Chunk"]] = relationship(back_populates="document", cascade="all, delete")
     runs: Mapped[list["PipelineRun"]] = relationship(
+        back_populates="document", cascade="all, delete"
+    )
+    questions: Mapped[list["Question"]] = relationship(
         back_populates="document", cascade="all, delete"
     )
 
@@ -93,7 +104,8 @@ class Chunk(Base):
     heading_path: Mapped[list[str]] = mapped_column(JSONB, default=list)
     page_start: Mapped[int] = mapped_column(Integer)
     page_end: Mapped[int] = mapped_column(Integer)
-    # One bounding box per text span: {"page", "x0", "y0", "x1", "y1"} in PDF points.
+    # One bounding box per text span: {"page", "x0", "top", "x1", "bottom"} in PDF points,
+    # measured from the top-left corner of the page.
     bboxes: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     token_count: Mapped[int] = mapped_column(Integer, default=0)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
@@ -141,3 +153,35 @@ class StageEvent(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     run: Mapped[PipelineRun] = relationship(back_populates="events")
+
+
+class Question(Base):
+    """A question about one document, with its answer and everything that produced it:
+    every retrieval candidate and its scores, the citations, per-step timings and token
+    usage. A finished question can be replayed exactly as it was answered."""
+
+    __tablename__ = "questions"
+    __table_args__ = (Index("ix_questions_document_created", "document_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    text: Mapped[str] = mapped_column(Text)
+    strategy: Mapped[ChunkStrategy] = mapped_column(_pg_enum(ChunkStrategy, "chunk_strategy"))
+    status: Mapped[QuestionStatus] = mapped_column(
+        _pg_enum(QuestionStatus, "question_status"), default=QuestionStatus.QUEUED
+    )
+    answer: Mapped[str] = mapped_column(Text, default="")
+    # [{"n": 1, "chunk_id": "..."}] for every valid citation, in order of first use.
+    citations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    invalid_citations: Mapped[list[int]] = mapped_column(JSONB, default=list)
+    # {"candidates": [...], "reranker": ..., "params": {...}}
+    retrieval: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    timings: Mapped[dict[str, float]] = mapped_column(JSONB, default=dict)
+    usage: Mapped[dict[str, int]] = mapped_column(JSONB, default=dict)
+    provider: Mapped[str | None] = mapped_column(String(32))
+    model: Mapped[str | None] = mapped_column(String(128))
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    document: Mapped[Document] = relationship(back_populates="questions")
