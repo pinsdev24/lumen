@@ -1,5 +1,5 @@
 import hashlib
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 
 from app.providers.base import ChatMessage, Usage
@@ -54,10 +54,17 @@ class FakeChat:
     provider = "fake"
     model = "fake-chat"
 
-    def __init__(self, reply: str = "", error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        reply: str = "",
+        error: Exception | None = None,
+        json_reply: Callable[[str, str], dict[str, Any]] | None = None,
+    ) -> None:
         self.reply = reply
         self.error = error
+        self.json_reply = json_reply
         self.prompts: list[tuple[str, list[ChatMessage]]] = []
+        self.json_prompts: list[tuple[str, str]] = []
 
     async def stream(
         self, system: str, messages: Sequence[ChatMessage], *, max_tokens: int
@@ -68,6 +75,20 @@ class FakeChat:
         if self.error is not None:
             raise self.error
         yield Usage(input_tokens=123, output_tokens=45)
+
+    async def complete_json(
+        self,
+        system: str,
+        messages: Sequence[ChatMessage],
+        schema: dict[str, Any],
+        *,
+        max_tokens: int,
+    ) -> tuple[dict[str, Any], Usage]:
+        user = messages[-1].content
+        self.json_prompts.append((system, user))
+        if self.json_reply is None:
+            raise AssertionError("no JSON reply scripted")
+        return self.json_reply(system, user), Usage(input_tokens=10, output_tokens=5)
 
     async def aclose(self) -> None:
         return None

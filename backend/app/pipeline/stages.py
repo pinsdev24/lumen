@@ -1,11 +1,12 @@
-"""The real pipeline stages. Graph stages are skipped until M3 builds them."""
+"""The real pipeline stages. The graph stages live in graph_stages.py."""
 
 import asyncio
 from typing import Any
 
 from sqlalchemy import delete, func, select, text, update
 
-from app.db.models import Chunk, ChunkStrategy, Document
+from app.db.models import Chunk, ChunkStrategy, Document, DocumentStatus
+from app.pipeline import graph_stages
 from app.pipeline.chunking import ChunkDraft, embedding_input, fixed_chunks, structure_chunks
 from app.pipeline.events import Stage
 from app.pipeline.parsing import ParsedDocument, parse_pdf
@@ -135,15 +136,14 @@ async def index(ctx: StageContext) -> dict[str, Any]:
             .select_from(Chunk)
             .where(Chunk.document_id == deps.document_id, Chunk.embedding.is_not(None))
         )
+        # Vector questions work from here on, while the graph stages run.
+        await session.execute(
+            update(Document)
+            .where(Document.id == deps.document_id)
+            .values(status=DocumentStatus.READY)
+        )
         await session.commit()
     return {"searchable_chunks": searchable or 0, "indexes": ["hnsw (cosine)", "gin (full-text)"]}
-
-
-def skipped(milestone: str) -> StageHandler:
-    async def handler(ctx: StageContext) -> dict[str, Any]:
-        return {"skipped": True, "reason": f"GraphRAG stages arrive in {milestone}"}
-
-    return handler
 
 
 HANDLERS: dict[Stage, StageHandler] = {
@@ -151,8 +151,8 @@ HANDLERS: dict[Stage, StageHandler] = {
     Stage.CHUNK: chunk,
     Stage.EMBED: embed,
     Stage.INDEX: index,
-    Stage.EXTRACT_GRAPH: skipped("M3"),
-    Stage.RESOLVE_ENTITIES: skipped("M3"),
-    Stage.COMMUNITIES: skipped("M3"),
-    Stage.SUMMARIZE: skipped("M3"),
+    Stage.EXTRACT_GRAPH: graph_stages.extract_graph,
+    Stage.RESOLVE_ENTITIES: graph_stages.resolve_entities,
+    Stage.COMMUNITIES: graph_stages.communities,
+    Stage.SUMMARIZE: graph_stages.summarize,
 }

@@ -12,6 +12,7 @@ dependencies = [
     "fastembed>=0.9.1",
     "httpx>=0.29.0",
     "neo4j>=6.4.1",
+    "networkx>=3.7",
     "pdfplumber>=0.11.11",
     "pgvector>=0.5.1",
     "pydantic-settings>=2.16.4",
@@ -48,7 +49,7 @@ exclude = ["migrations/"]
 disable_error_code = ["untyped-decorator"]
 
 [[tool.mypy.overrides]]
-module = ["arq.*", "pgvector.*", "asyncpg.*", "pdfplumber.*", "fpdf.*"]
+module = ["arq.*", "pgvector.*", "asyncpg.*", "pdfplumber.*", "fpdf.*", "networkx.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

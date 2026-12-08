@@ -1,6 +1,7 @@
 """arq worker. Start with: arq app.workers.settings.WorkerSettings"""
 
 import asyncio
+import logging
 import uuid
 from pathlib import Path
 from typing import Any, ClassVar
@@ -12,12 +13,16 @@ from app.db.models import Document, PipelineRun
 from app.db.session import make_engine, make_sessionmaker
 from app.generation.answer import AnswerDeps
 from app.generation.answer import answer_question as run_answer
+from app.graph.store import ensure_schema, make_driver
+from app.pipeline.events import Stage
 from app.pipeline.stages import HANDLERS
 from app.providers.factory import build_chat_model, build_reranker
 from app.providers.ollama import OllamaEmbedder
 from app.retrieval.rerank import FastEmbedReranker
 from app.services.documents import mark_run_finished, mark_run_started
 from app.workers.pipeline import PipelineDeps, StageContext, execute_pipeline
+
+logger = logging.getLogger(__name__)
 
 
 async def startup(ctx: dict[str, Any]) -> None:
@@ -32,6 +37,11 @@ async def startup(ctx: dict[str, Any]) -> None:
         batch_size=settings.embed_batch_size,
     )
     ctx["chat"] = build_chat_model(settings)
+    ctx["graph"] = make_driver(settings.neo4j_uri, settings.neo4j_user, settings.neo4j_password)
+    try:
+        await ensure_schema(ctx["graph"], settings.embedding_dimensions)
+    except Exception as exc:  # Neo4j may still be starting; graph stages will report it
+        logger.warning("Neo4j schema setup skipped: %s", exc)
     ctx["reranker"] = build_reranker(settings)
     if isinstance(ctx["reranker"], FastEmbedReranker):
         # Download or load the model in the background while the worker takes jobs.
@@ -39,6 +49,7 @@ async def startup(ctx: dict[str, Any]) -> None:
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
+    await ctx["graph"].close()
     await ctx["chat"].aclose()
     await ctx["embedder"].aclose()
     await ctx["engine"].dispose()
@@ -55,6 +66,7 @@ async def run_pipeline(ctx: dict[str, Any], run_id: str) -> bool:
         document = await session.get(Document, run.document_id)
         assert document is not None
         config, document_id, sha = dict(run.config), document.id, document.sha256
+        filename = document.filename
         await mark_run_started(session, rid)
 
     settings = ctx["settings"]
@@ -68,11 +80,20 @@ async def run_pipeline(ctx: dict[str, Any], run_id: str) -> bool:
             document_id=document_id,
             pdf_path=Path(settings.storage_dir) / f"{sha}.pdf",
             embed_batch_size=settings.embed_batch_size,
+            filename=filename,
+            chat=ctx.get("chat"),
+            graph=ctx.get("graph"),
+            graph_enabled=settings.graph_enabled,
+            graph_concurrency=settings.graph_concurrency,
+            graph_max_reports=settings.graph_max_reports,
+            structured_max_tokens=settings.graph_structured_max_tokens,
         ),
     )
     ok = await execute_pipeline(stage_ctx, HANDLERS)
     async with sessions() as session:
-        await mark_run_finished(session, rid, document_id, ok)
+        await mark_run_finished(
+            session, rid, document_id, ok, vector_ready=Stage.INDEX in stage_ctx.outputs
+        )
     return ok
 
 

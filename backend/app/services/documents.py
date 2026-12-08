@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.db.models import Document, DocumentStatus, PipelineRun, RunStatus
+from app.db.models import Document, DocumentStatus, GraphStatus, PipelineRun, RunStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +64,7 @@ async def start_run(
     run = PipelineRun(document_id=document.id, config=run_config(settings))
     session.add(run)
     document.status = DocumentStatus.PROCESSING
+    document.graph_status = GraphStatus.PENDING
     await session.commit()
     await queue.enqueue_job("run_pipeline", str(run.id), _job_id=str(run.id))
     return run
@@ -79,8 +80,16 @@ async def mark_run_started(session: AsyncSession, run_id: uuid.UUID) -> None:
 
 
 async def mark_run_finished(
-    session: AsyncSession, run_id: uuid.UUID, document_id: uuid.UUID, ok: bool
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    document_id: uuid.UUID,
+    ok: bool,
+    *,
+    vector_ready: bool | None = None,
 ) -> None:
+    """Record the outcome. A run that fails in a graph stage still leaves a document
+    that answers vector questions: only its graph is marked failed."""
+    vector_ready = ok if vector_ready is None else vector_ready
     await session.execute(
         update(PipelineRun)
         .where(PipelineRun.id == run_id)
@@ -89,9 +98,15 @@ async def mark_run_finished(
             finished_at=datetime.now(UTC),
         )
     )
-    await session.execute(
-        update(Document)
-        .where(Document.id == document_id)
-        .values(status=DocumentStatus.READY if ok else DocumentStatus.FAILED)
-    )
+    values: dict[str, object] = {
+        "status": DocumentStatus.READY if vector_ready else DocumentStatus.FAILED
+    }
+    if not ok:
+        document = await session.get(Document, document_id)
+        if document is not None and document.graph_status in (
+            GraphStatus.PENDING,
+            GraphStatus.BUILDING,
+        ):
+            values["graph_status"] = GraphStatus.FAILED
+    await session.execute(update(Document).where(Document.id == document_id).values(**values))
     await session.commit()

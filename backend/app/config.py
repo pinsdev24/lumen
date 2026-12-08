@@ -45,6 +45,15 @@ class Settings(BaseSettings):
     answer_max_tokens: int = Field(default=4096, ge=256)
     max_question_chars: int = Field(default=1000, ge=10)
 
+    # GraphRAG. GRAPH_ENABLED=false skips the graph stages (vector answers still work).
+    graph_enabled: bool = True
+    graph_concurrency: int = Field(default=4, ge=1, le=32)
+    graph_max_reports: int = Field(default=40, ge=0)
+    graph_structured_max_tokens: int = Field(default=2048, ge=256)
+    local_search_entities: int = Field(default=10, ge=1, le=100)
+    local_search_relations: int = Field(default=30, ge=1, le=300)
+    global_max_communities: int = Field(default=8, ge=1, le=100)
+
     # Showcase mode for the hosted demo: replay, rate limits and a hard spend cap.
     demo_mode: bool = False
     demo_daily_budget_usd: float = Field(default=0.03, ge=0)

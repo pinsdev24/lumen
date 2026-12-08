@@ -2,10 +2,11 @@
 
 import json
 from collections.abc import AsyncIterator, Sequence
+from typing import Any
 
 import httpx
 
-from app.providers.base import ChatError, ChatMessage, Usage
+from app.providers.base import ChatError, ChatMessage, Usage, parse_json_reply
 
 
 class EmbeddingError(RuntimeError):
@@ -118,6 +119,44 @@ class OllamaChat:
             raise ChatError(
                 f"Ollama is unreachable at {self._client.base_url}. Is it running?"
             ) from exc
+
+    def _messages(self, system: str, messages: Sequence[ChatMessage]) -> list[dict[str, str]]:
+        return [{"role": "system", "content": system}] + [
+            {"role": m.role, "content": m.content} for m in messages
+        ]
+
+    async def complete_json(
+        self,
+        system: str,
+        messages: Sequence[ChatMessage],
+        schema: dict[str, Any],
+        *,
+        max_tokens: int,
+    ) -> tuple[dict[str, Any], Usage]:
+        body = {
+            "model": self.model,
+            "messages": self._messages(system, messages),
+            "stream": False,
+            "think": False,
+            "format": schema,  # Ollama constrains decoding to the schema
+            "options": {"temperature": 0, "num_predict": max_tokens},
+        }
+        try:
+            response = await self._client.post("/api/chat", json=body)
+        except httpx.HTTPError as exc:
+            raise ChatError(
+                f"Ollama is unreachable at {self._client.base_url}. Is it running?"
+            ) from exc
+        if response.status_code == 404:
+            raise ChatError(f"Model '{self.model}' is not available in Ollama. Run `make models`.")
+        if response.status_code >= 400:
+            raise ChatError(f"Ollama returned {response.status_code}: {response.text}")
+        payload = response.json()
+        usage = Usage(
+            input_tokens=int(payload.get("prompt_eval_count", 0)),
+            output_tokens=int(payload.get("eval_count", 0)),
+        )
+        return parse_json_reply(payload.get("message", {}).get("content", "")), usage
 
     async def aclose(self) -> None:
         await self._client.aclose()

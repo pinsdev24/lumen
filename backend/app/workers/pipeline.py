@@ -13,13 +13,14 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from neo4j import AsyncDriver
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import StageEvent
 from app.pipeline.events import PIPELINE_ORDER, EventKind, PipelineEvent, Stage
 from app.pipeline.publisher import publish
-from app.providers.base import Embedder
+from app.providers.base import ChatModel, Embedder
 
 
 @dataclass
@@ -31,6 +32,14 @@ class PipelineDeps:
     document_id: UUID
     pdf_path: Path
     embed_batch_size: int = 32
+    filename: str = ""
+    # Graph stages run only with a chat model and a Neo4j driver.
+    chat: ChatModel | None = None
+    graph: AsyncDriver | None = None
+    graph_enabled: bool = True
+    graph_concurrency: int = 4
+    graph_max_reports: int = 40
+    structured_max_tokens: int = 2048
 
 
 @dataclass

@@ -53,6 +53,20 @@ class ChunkStrategy(enum.StrEnum):
     STRUCTURE = "structure"
 
 
+class GraphStatus(enum.StrEnum):
+    PENDING = "pending"
+    BUILDING = "building"
+    READY = "ready"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
+
+class AnswerMode(enum.StrEnum):
+    VECTOR = "vector"
+    GRAPH_LOCAL = "graph_local"
+    GRAPH_GLOBAL = "graph_global"
+
+
 class QuestionStatus(enum.StrEnum):
     QUEUED = "queued"
     RETRIEVING = "retrieving"
@@ -71,6 +85,11 @@ class Document(Base):
     status: Mapped[DocumentStatus] = mapped_column(
         _pg_enum(DocumentStatus, "document_status"),
         default=DocumentStatus.UPLOADED,
+    )
+    # The knowledge graph is built after the vector index, so a document can answer
+    # vector questions while its graph is still being built (or if building it fails).
+    graph_status: Mapped[GraphStatus] = mapped_column(
+        _pg_enum(GraphStatus, "graph_status"), default=GraphStatus.PENDING
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -167,6 +186,9 @@ class Question(Base):
     document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
     text: Mapped[str] = mapped_column(Text)
     strategy: Mapped[ChunkStrategy] = mapped_column(_pg_enum(ChunkStrategy, "chunk_strategy"))
+    mode: Mapped[AnswerMode] = mapped_column(
+        _pg_enum(AnswerMode, "answer_mode"), default=AnswerMode.VECTOR
+    )
     status: Mapped[QuestionStatus] = mapped_column(
         _pg_enum(QuestionStatus, "question_status"), default=QuestionStatus.QUEUED
     )
