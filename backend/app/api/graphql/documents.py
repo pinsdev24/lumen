@@ -21,6 +21,7 @@ from app.api.graphql.types import (
 from app.db.models import Chunk, ChunkStrategy, Document, PipelineRun, StageEvent
 
 if TYPE_CHECKING:
+    from app.api.graphql.graph import GraphStatusEnum, KnowledgeGraph
     from app.api.graphql.questions import QuestionType
 
 MAX_PAGE_SIZE = 200
@@ -72,6 +73,7 @@ class DocumentType:
     filename: str
     page_count: int | None
     status: DocumentStatusEnum  # type: ignore[valid-type]
+    graph_status: Annotated["GraphStatusEnum", strawberry.lazy("app.api.graphql.graph")]  # type: ignore[valid-type]
     created_at: datetime
 
     @strawberry.field
@@ -124,6 +126,12 @@ class DocumentType:
 
         return await resolve_document_questions(info, uuid.UUID(self.id), limit)
 
+    @strawberry.field(description="The document's knowledge graph in Neo4j.")
+    def graph(self) -> Annotated["KnowledgeGraph", strawberry.lazy("app.api.graphql.graph")]:
+        from app.api.graphql.graph import KnowledgeGraph
+
+        return KnowledgeGraph(document_id=self.id, status=self.graph_status)
+
     @classmethod
     def from_model(cls, document: Document) -> "DocumentType":
         return cls(
@@ -131,6 +139,7 @@ class DocumentType:
             filename=document.filename,
             page_count=document.page_count,
             status=document.status,
+            graph_status=document.graph_status,
             created_at=document.created_at,
         )
 

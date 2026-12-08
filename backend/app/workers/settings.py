@@ -111,6 +111,11 @@ async def answer_question(ctx: dict[str, Any], question_id: str) -> bool:
         rerank_top=settings.rerank_top,
         top_k=settings.answer_top_k,
         max_tokens=settings.answer_max_tokens,
+        graph=ctx.get("graph"),
+        local_entities=settings.local_search_entities,
+        local_relations=settings.local_search_relations,
+        global_communities=settings.global_max_communities,
+        concurrency=settings.graph_concurrency,
     )
     return await run_answer(deps, uuid.UUID(question_id))
 

@@ -26,6 +26,14 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U lumen -d lumen"
           --health-interval 3s --health-timeout 3s --health-retries 20
+      neo4j:
+        image: neo4j:5-community
+        env:
+          NEO4J_AUTH: neo4j/lumen-dev-password
+        ports: ["7687:7687"]
+        options: >-
+          --health-cmd "cypher-shell -u neo4j -p lumen-dev-password 'RETURN 1'"
+          --health-interval 5s --health-timeout 5s --health-retries 30
     env:
       DATABASE_URL: postgresql+asyncpg://lumen:lumen@localhost:5432/lumen
       TEST_DATABASE_URL: postgresql+asyncpg://lumen:lumen@localhost:5432/lumen_test

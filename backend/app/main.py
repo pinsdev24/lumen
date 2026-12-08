@@ -40,6 +40,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         redis=redis,
         queue=queue,
         sessions=make_sessionmaker(engine),
+        graph=graph,
         health_checks={
             "postgres": postgres_check(engine),
             "redis": redis_check(redis),

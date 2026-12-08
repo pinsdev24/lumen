@@ -14,7 +14,9 @@ from app.api.graphql.documents import (
     resolve_run,
     sessions,
 )
+from app.api.graphql.graph import CommunityType, EntityType, resolve_community, resolve_entity
 from app.api.graphql.questions import (
+    AnswerModeEnum,
     QuestionEventType,
     QuestionType,
     resolve_question,
@@ -27,7 +29,7 @@ from app.api.graphql.types import (
     ServiceHealthType,
     StageEnum,
 )
-from app.db.models import ChunkStrategy, Document
+from app.db.models import AnswerMode, ChunkStrategy, Document
 from app.generation.events import QuestionEvent, is_terminal, question_channel
 from app.pipeline.events import PIPELINE_ORDER
 from app.pipeline.publisher import read_stream, subscribe
@@ -68,6 +70,8 @@ class Query:
     document: DocumentType | None = strawberry.field(resolver=resolve_document)
     run: PipelineRunType | None = strawberry.field(resolver=resolve_run)
     question: QuestionType | None = strawberry.field(resolver=resolve_question)
+    entity: EntityType | None = strawberry.field(resolver=resolve_entity)
+    community: CommunityType | None = strawberry.field(resolver=resolve_community)
 
 
 @strawberry.type
@@ -100,6 +104,7 @@ class Mutation:
         document_id: strawberry.ID,
         question: str,
         strategy: ChunkStrategyEnum = ChunkStrategy.STRUCTURE,  # type: ignore[valid-type]
+        mode: AnswerModeEnum = AnswerMode.VECTOR,  # type: ignore[valid-type]
     ) -> QuestionType:
         resources = info.context.resources
         if resources.queue is None:
@@ -113,6 +118,7 @@ class Mutation:
                     uuid.UUID(str(document_id)),
                     question,
                     strategy,
+                    mode,
                 )
             except InvalidQuestion as exc:
                 raise ValueError(str(exc)) from exc

@@ -440,3 +440,23 @@ async def relations_around(
         limit=limit,
     )
     return [_relation(r) for r in rows]
+
+
+async def community_chunks(
+    driver: AsyncDriver, community_ids: Sequence[str], per_community: int
+) -> dict[str, list[tuple[str, int]]]:
+    """For each community, the chunks that mention most of its entities."""
+    rows = await _run(
+        driver,
+        """
+        UNWIND $ids AS cid
+        MATCH (c:Community {id: cid})<-[:IN_COMMUNITY]-(e:Entity)-[:MENTIONED_IN]->(ch:Chunk)
+        WITH cid, ch.id AS chunk_id, count(DISTINCT e) AS mentions
+        ORDER BY cid, mentions DESC, chunk_id
+        WITH cid, collect([chunk_id, mentions])[..$n] AS chunks
+        RETURN cid, chunks
+        """,
+        ids=list(community_ids),
+        n=per_community,
+    )
+    return {r["cid"]: [(c[0], int(c[1])) for c in r["chunks"]] for r in rows}

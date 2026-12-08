@@ -5,17 +5,32 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from neo4j import AsyncDriver
 from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.api.graphql.context import AppResources
 from app.config import Settings
-from app.db.models import Document, DocumentStatus, GraphStatus, PipelineRun, RunStatus, StageEvent
+from app.db.models import (
+    AnswerMode,
+    Document,
+    DocumentStatus,
+    GraphStatus,
+    PipelineRun,
+    Question,
+    QuestionStatus,
+    RunStatus,
+    StageEvent,
+)
+from app.generation.answer import AnswerDeps, answer_question
 from app.graph import store
+from app.main import create_app
 from app.pipeline.events import Stage
 from app.services.documents import start_run
+from app.services.questions import InvalidQuestion, ask
 from app.workers.settings import run_pipeline
 from tests.db import db  # noqa: F401  (fixture)
 from tests.fakes import FakeChat, FakeEmbedder, FakeQueue
@@ -154,3 +169,131 @@ async def test_a_failing_model_fails_the_graph_but_keeps_vector_answers(
     assert document.status is DocumentStatus.READY
     assert document.graph_status is GraphStatus.FAILED
     assert run.status is RunStatus.FAILED
+
+
+def scripted_with_map(system: str, user: str) -> dict[str, Any]:
+    if "help answer a question about a whole document" in system:
+        return {"points": [{"point": "RAG grounds a language model.", "score": 80}]}
+    return scripted(system, user)
+
+
+@pytest.mark.parametrize("mode", [AnswerMode.GRAPH_LOCAL, AnswerMode.GRAPH_GLOBAL])
+async def test_graph_answers_cite_passages_and_keep_the_answer_path(
+    db: Sessions,  # noqa: F811
+    redis: Redis,
+    neo4j: AsyncDriver,  # noqa: F811
+    tmp_path: Path,
+    mode: AnswerMode,
+) -> None:
+    chat = FakeChat("RAG grounds the language model [1].", json_reply=scripted_with_map)
+    document_id, ok = await run_with_graph(db, redis, neo4j, tmp_path, chat)
+    assert ok
+    async with db() as session:
+        row = await ask(
+            session,
+            FakeQueue(),  # type: ignore[arg-type]
+            Settings(environment="test"),
+            document_id,
+            "How does retrieval augmented generation help a language model?",
+            mode=mode,
+        )
+    deps = AnswerDeps(
+        sessions=db, redis=redis, embedder=FakeEmbedder(), reranker=None, chat=chat, graph=neo4j
+    )
+
+    assert await answer_question(deps, row.id)
+
+    async with db() as session:
+        stored = await session.get(Question, row.id)
+    assert stored is not None
+    assert stored.status is QuestionStatus.ANSWERED, stored.error
+    assert stored.retrieval["mode"] == mode.value
+    assert stored.citations and stored.citations[0]["n"] == 1
+    graph = stored.retrieval["graph"]
+    system, [message] = chat.prompts[-1]
+    assert "Knowledge graph notes (do not cite)" in message.content
+    assert "cite only the numbered passages" in system
+    if mode is AnswerMode.GRAPH_LOCAL:
+        assert any(e["seed"] for e in graph["entities"])
+        assert graph["relations"]
+        assert "entity_search" in stored.timings
+    else:
+        assert graph["communities"][0]["points"] == ["RAG grounds a language model."]
+        assert stored.usage["input_tokens"] > 0  # map calls are counted
+        assert "map" in stored.timings
+    await store.delete_document_graph(neo4j, document_id)
+
+
+async def test_graph_answers_need_a_ready_graph(
+    db: Sessions,  # noqa: F811
+) -> None:
+    async with db() as session:
+        document = Document(filename="x.pdf", sha256="c" * 64, status=DocumentStatus.READY)
+        session.add(document)
+        await session.commit()
+        with pytest.raises(InvalidQuestion, match="graph answers need it ready"):
+            await ask(
+                session,
+                FakeQueue(),  # type: ignore[arg-type]
+                Settings(environment="test"),
+                document.id,
+                "Themes?",
+                mode=AnswerMode.GRAPH_GLOBAL,
+            )
+
+
+async def test_graphql_walks_from_document_to_communities_entities_and_passages(
+    db: Sessions,  # noqa: F811
+    redis: Redis,
+    neo4j: AsyncDriver,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    document_id, ok = await run_with_graph(
+        db, redis, neo4j, tmp_path, FakeChat(json_reply=scripted)
+    )
+    assert ok
+    settings = Settings(environment="test", storage_dir=str(tmp_path))
+    app = create_app(settings, use_lifespan=False)
+    app.state.resources = AppResources(
+        settings=settings,
+        redis=redis,
+        queue=None,
+        health_checks={},
+        sessions=db,
+        graph=neo4j,
+    )
+    query = """
+      query ($id: ID!) {
+        document(id: $id) {
+          graphStatus
+          graph {
+            entities { id name degree communityIds }
+            relations { sourceId targetId weight }
+            communities(level: 0) {
+              title size
+              entities(limit: 3) {
+                name aliases
+                relations { direction other { name } }
+                sourceChunks { pageStart headingPath }
+              }
+            }
+          }
+        }
+      }
+    """
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post(
+            "/graphql", json={"query": query, "variables": {"id": str(document_id)}}
+        )
+    body = response.json()
+    assert "errors" not in body, body
+    document = body["data"]["document"]
+    assert document["graphStatus"] == "READY"
+    assert len(document["graph"]["entities"]) >= 3
+    members = [e for c in document["graph"]["communities"] for e in c["entities"]]
+    rag = next(e for e in members if e["name"] == "Retrieval augmented generation")
+    assert rag["aliases"] == ["RAG"]
+    assert {r["other"]["name"] for r in rag["relations"]} >= {"Language model"}
+    assert rag["sourceChunks"][0]["pageStart"] >= 1
+    await store.delete_document_graph(neo4j, document_id)
