@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-ins
 COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
 
-RUN useradd --create-home lumen
+RUN useradd --create-home lumen && mkdir -p /data/uploads && chown lumen /data/uploads
 USER lumen
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

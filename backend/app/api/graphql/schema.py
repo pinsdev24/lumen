@@ -6,6 +6,14 @@ import strawberry
 from strawberry.types import Info
 
 from app.api.graphql.context import Context
+from app.api.graphql.documents import (
+    DocumentType,
+    PipelineRunType,
+    resolve_document,
+    resolve_documents,
+    resolve_run,
+    sessions,
+)
 from app.api.graphql.types import (
     Health,
     HealthStatus,
@@ -13,8 +21,10 @@ from app.api.graphql.types import (
     ServiceHealthType,
     StageEnum,
 )
+from app.db.models import Document
 from app.pipeline.events import PIPELINE_ORDER
 from app.pipeline.publisher import subscribe
+from app.services.documents import start_run
 from app.services.health import run_checks
 
 
@@ -44,24 +54,32 @@ class Query:
     def pipeline_stages(self) -> list[StageEnum]:  # type: ignore[valid-type]
         return list(PIPELINE_ORDER)
 
+    documents: list[DocumentType] = strawberry.field(
+        resolver=resolve_documents, description="Documents, newest first."
+    )
+    document: DocumentType | None = strawberry.field(resolver=resolve_document)
+    run: PipelineRunType | None = strawberry.field(resolver=resolve_run)
+
 
 @strawberry.type
 class Mutation:
     @strawberry.mutation(
-        description=(
-            "Start a pipeline run with placeholder stages, to exercise the queue, worker "
-            "and event stream end to end. Replaced by document upload in M1."
-        )
+        description="Run the pipeline again for a document, replacing its chunks. "
+        "Upload new documents with POST /api/documents."
     )
-    async def start_dry_run(self, info: Info[Context, None]) -> strawberry.ID:
-        queue = info.context.resources.queue
-        if queue is None:
+    async def reprocess_document(
+        self, info: Info[Context, None], id: strawberry.ID
+    ) -> PipelineRunType:
+        resources = info.context.resources
+        if resources.queue is None:
             raise RuntimeError("The job queue is not available.")
-        run_id = uuid.uuid4()
-        await queue.enqueue_job(
-            "run_pipeline", str(run_id), {"placeholder_delay_seconds": 0.6}, _job_id=str(run_id)
-        )
-        return strawberry.ID(str(run_id))
+        async with sessions(info) as session:
+            document = await session.get(Document, uuid.UUID(str(id)))
+            if document is None:
+                raise ValueError("Document not found.")
+            run = await start_run(session, resources.queue, resources.settings, document)
+            await session.refresh(run)
+            return PipelineRunType.from_model(run)
 
 
 @strawberry.type

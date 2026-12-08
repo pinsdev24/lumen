@@ -15,8 +15,9 @@ from strawberry.subscriptions import GRAPHQL_TRANSPORT_WS_PROTOCOL
 
 from app.api.graphql.context import AppResources, Context
 from app.api.graphql.schema import schema
+from app.api.rest import router as rest_router
 from app.config import Settings, get_settings
-from app.db.session import make_engine
+from app.db.session import make_engine, make_sessionmaker
 from app.graph.store import ensure_schema, make_driver
 from app.services.health import neo4j_check, ollama_check, postgres_check, redis_check
 
@@ -38,6 +39,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         settings=settings,
         redis=redis,
         queue=queue,
+        sessions=make_sessionmaker(engine),
         health_checks={
             "postgres": postgres_check(engine),
             "redis": redis_check(redis),
@@ -74,6 +76,7 @@ def create_app(settings: Settings | None = None, *, use_lifespan: bool = True) -
         subscription_protocols=[GRAPHQL_TRANSPORT_WS_PROTOCOL],
     )
     app.include_router(graphql, prefix="/graphql")
+    app.include_router(rest_router)
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz() -> dict[str, str]:

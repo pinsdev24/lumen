@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from arq.connections import ArqRedis
 from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from strawberry.fastapi import BaseContext
 
 from app.config import Settings
@@ -17,6 +18,7 @@ class AppResources:
     redis: Redis
     queue: ArqRedis | None
     health_checks: Mapping[str, Check]
+    sessions: async_sessionmaker[AsyncSession] | None = None
 
 
 class Context(BaseContext):

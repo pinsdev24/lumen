@@ -1,0 +1,97 @@
+"""Documents and pipeline runs: create, enqueue, and track status."""
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from arq.connections import ArqRedis
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import Settings
+from app.db.models import Document, DocumentStatus, PipelineRun, RunStatus
+
+
+@dataclass(frozen=True, slots=True)
+class Ingestion:
+    document_id: uuid.UUID
+    run_id: uuid.UUID
+    duplicate: bool
+
+
+def run_config(settings: Settings) -> dict[str, int]:
+    return {
+        "fixed_chunk_tokens": settings.fixed_chunk_tokens,
+        "fixed_chunk_overlap": settings.fixed_chunk_overlap,
+        "structure_chunk_tokens": settings.structure_chunk_tokens,
+    }
+
+
+async def ingest(
+    session: AsyncSession, queue: ArqRedis, settings: Settings, filename: str, sha256: str
+) -> Ingestion:
+    """Register an upload and queue its pipeline run.
+
+    The same file uploaded twice (same SHA-256) maps to the same document; it gets a new
+    run only if no run is queued or running for it already.
+    """
+    document = await session.scalar(select(Document).where(Document.sha256 == sha256))
+    duplicate = document is not None
+    if document is None:
+        document = Document(filename=filename, sha256=sha256)
+        session.add(document)
+        await session.flush()
+    else:
+        active = await session.scalar(
+            select(PipelineRun)
+            .where(
+                PipelineRun.document_id == document.id,
+                PipelineRun.status.in_([RunStatus.QUEUED, RunStatus.RUNNING]),
+            )
+            .limit(1)
+        )
+        if active is not None:
+            await session.commit()
+            return Ingestion(document.id, active.id, duplicate=True)
+    run = await start_run(session, queue, settings, document)
+    return Ingestion(document.id, run.id, duplicate)
+
+
+async def start_run(
+    session: AsyncSession, queue: ArqRedis, settings: Settings, document: Document
+) -> PipelineRun:
+    """Create a run for a document, commit it, then hand it to the worker."""
+    run = PipelineRun(document_id=document.id, config=run_config(settings))
+    session.add(run)
+    document.status = DocumentStatus.PROCESSING
+    await session.commit()
+    await queue.enqueue_job("run_pipeline", str(run.id), _job_id=str(run.id))
+    return run
+
+
+async def mark_run_started(session: AsyncSession, run_id: uuid.UUID) -> None:
+    await session.execute(
+        update(PipelineRun)
+        .where(PipelineRun.id == run_id)
+        .values(status=RunStatus.RUNNING, started_at=datetime.now(UTC))
+    )
+    await session.commit()
+
+
+async def mark_run_finished(
+    session: AsyncSession, run_id: uuid.UUID, document_id: uuid.UUID, ok: bool
+) -> None:
+    await session.execute(
+        update(PipelineRun)
+        .where(PipelineRun.id == run_id)
+        .values(
+            status=RunStatus.SUCCEEDED if ok else RunStatus.FAILED,
+            finished_at=datetime.now(UTC),
+        )
+    )
+    await session.execute(
+        update(Document)
+        .where(Document.id == document_id)
+        .values(status=DocumentStatus.READY if ok else DocumentStatus.FAILED)
+    )
+    await session.commit()

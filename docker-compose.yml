@@ -14,6 +14,9 @@ x-backend: &backend
     NEO4J_USER: neo4j
     NEO4J_PASSWORD: ${NEO4J_PASSWORD:-lumen-dev-password}
     OLLAMA_BASE_URL: http://ollama:11434
+    STORAGE_DIR: /data/uploads
+  volumes:
+    - uploads:/data/uploads
 
 services:
   postgres:
@@ -130,6 +133,7 @@ services:
     ports: ["16686:16686", "4317:4317"]
 
 volumes:
+  uploads:
   postgres-data:
   neo4j-data:
   ollama-data:
