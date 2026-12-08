@@ -2,9 +2,16 @@
 # it needs no chat model. Embeddings: nomic-embed-text v1.5 (quantised) via fastembed,
 # no reranker, structure-aware chunks. Set a little below the measured baseline, so a
 # change that makes retrieval worse fails CI. Raise them when retrieval improves.
+#
+# Baseline (CI, 2026-12-08): fact recall@3 100%, MRR 1.00; multi-hop recall@6 94%;
+# theme recall@6 68%; all recall@6 87%, MRR 0.87. Theme questions are where vector
+# search is weakest, which is what the graph modes are for.
 vector:
   fact:
-    recall@3: 0.75
-    mrr: 0.6
+    recall@3: 0.9
+    mrr: 0.9
+  multi_hop:
+    recall@6: 0.85
   all:
-    recall@6: 0.6
+    recall@6: 0.8
+    mrr: 0.8

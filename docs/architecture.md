@@ -63,7 +63,8 @@ question ─▶ embed ─┬─▶ dense: pgvector cosine (HNSW)      ─┐
 
 | Event | Carries |
 | --- | --- |
-| `STATUS` | the step that started (searching, writing) |
+| `STATUS` | the step that started (choosing a strategy, searching, writing) |
+| `ROUTED` | the mode the router picked, its reason and signals (auto mode only) |
 | `RETRIEVAL` | every candidate with its dense, keyword, fused and rerank scores |
 | `TOKEN` | a piece of the answer (batched every 50 ms) |
 | `ANSWERED` / `FAILED` | final answer, checked citations, timings, token usage, or the error |
@@ -93,14 +94,61 @@ and drawn under the answer. The `Document.graph` field exposes the graph over Gr
 with nested `relations`, `communities` and `sourceChunks`, so the explorer loads an
 entity and its neighbourhood in one query.
 
-In M4 a router will pick per question between these paths:
+### Routing, fusion and compare
 
-| Question shape | Strategy |
+`askQuestion` defaults to `AUTO`. Before retrieval the router picks a mode and stores
+its choice as the question's `route`, which the Ask tab shows above the answer:
+
+```
+question ─▶ signals: theme words, multi-hop words, fact words, graph entity names
+         ─▶ model classifies (fact / multi_hop / theme / mixed) with a one-line reason
+            (falls back to the rules if the model fails or ROUTER_METHOD=rules)
+         ─▶ mode, emitted as a ROUTED event
+```
+
+| Question shape | Mode |
 | --- | --- |
-| A specific fact or passage | Vector |
-| Connections between named things (multi-hop) | Graph local |
-| Themes across the whole document | Graph global |
-| Unclear or mixed | Both, fused before generation |
+| A specific fact or passage | `VECTOR` |
+| Connections between named things (multi-hop) | `GRAPH_LOCAL` |
+| Themes across the whole document | `GRAPH_GLOBAL` |
+| Unclear or mixed | `FUSED` |
+
+Without a ready graph the router picks `VECTOR` without a model call and marks the
+route as downgraded. Picking a mode by hand skips the router (`method: user`).
+
+`FUSED` runs hybrid vector retrieval and graph local retrieval concurrently and merges the
+two passage lists with RRF; each candidate keeps its rank in both lists so the inspector
+can show where it came from. `compareQuestion` asks the same question in 2 to 4 modes,
+one job each, linked by a `comparisonId`; the Compare tab shows the answers side by side
+with time to first token, retrieval and total time, token usage, citations and how many
+passages each answer shares with the others.
+Reasoning: [ADR 0009](adr/0009-router-fusion-and-compare.md).
+
+### Evals
+
+`make eval` runs an eval set (YAML: a document plus questions with evidence phrases and
+key points) through every mode and writes a JSON and a Markdown report to
+`backend/evals/results/`:
+
+- **Retrieval:** recall@k and MRR, where a passage counts when it contains an evidence
+  phrase.
+- **Answers:** faithfulness (share of claims supported by the cited passages) and
+  coverage (share of key points covered), graded by the configured model.
+- **Router:** accuracy against each question's expected type, and the gap between the
+  routed mode and the best mode per question.
+
+CI runs the vector retrieval part on the sample report with a local embedding model
+(fastembed) and fails if it drops below `backend/evals/thresholds.yaml`.
+Reasoning: [ADR 0010](adr/0010-evals-and-quality-gate.md).
+
+### Tracing
+
+With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the API and the worker export OpenTelemetry
+spans: `pipeline_run` with one `stage.*` span per stage, and `answer_question` with
+`route`, `retrieve` (and `retrieve.vector` / `retrieve.graph_local` running in parallel
+for fused) and `generate`, which carries `gen_ai.*` attributes for the model and token
+usage. `make up-observability` starts Jaeger on port 16686.
+Reasoning: [ADR 0011](adr/0011-tracing.md).
 
 ## Decisions
 

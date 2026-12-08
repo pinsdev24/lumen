@@ -166,7 +166,12 @@ def to_markdown(run: EvalRun) -> str:
     ]
     for s in meta["strategies"]:
         value = lat[s]
-        latency = f"{value / 1000:.1f} s" if value is not None else "n/a"
+        if value is None:
+            latency = "n/a"
+        elif value < 1000:
+            latency = f"{value:.0f} ms"
+        else:
+            latency = f"{value / 1000:.1f} s"
         tok = f"{tokens[s]:,.0f}" if tokens[s] and not meta["retrieval_only"] else "n/a"
         parts.append(f"| {LABELS.get(s, s)} | {latency} | {tok} |")
 
