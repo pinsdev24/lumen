@@ -6,6 +6,7 @@ candidates as soon as retrieval ends and the answer token by token. The final st
 row, which is what a later visit replays.
 """
 
+import asyncio
 import contextlib
 import time
 import uuid
@@ -17,7 +18,7 @@ from neo4j import AsyncDriver
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.models import AnswerMode, ChunkStrategy, Question, QuestionStatus
+from app.db.models import AnswerMode, ChunkStrategy, Document, GraphStatus, Question, QuestionStatus
 from app.generation.events import QuestionEvent, QuestionEventKind, question_channel
 from app.generation.prompt import (
     GRAPH_SYSTEM_PROMPT,
@@ -26,10 +27,21 @@ from app.generation.prompt import (
     build_messages,
     check_citations,
 )
+from app.graph import store
 from app.graph.search import GraphRetrieval, global_search, local_search
 from app.pipeline.publisher import append
 from app.providers.base import ChatError, ChatModel, Embedder, Reranker, Usage
+from app.retrieval.fusion import DEFAULT_K, reciprocal_rank_fusion
 from app.retrieval.search import Candidate, retrieve
+from app.router.router import Route, route
+
+MODE_LABELS = {
+    AnswerMode.AUTO: "Auto",
+    AnswerMode.VECTOR: "Vector",
+    AnswerMode.GRAPH_LOCAL: "Graph: local",
+    AnswerMode.GRAPH_GLOBAL: "Graph: global",
+    AnswerMode.FUSED: "Fused",
+}
 
 # Tokens are batched into one event per interval: a model streaming 100 tokens/s would
 # otherwise mean 100 stream entries and websocket frames per second.
@@ -53,6 +65,7 @@ class AnswerDeps:
     local_relations: int = 30
     global_communities: int = 8
     concurrency: int = 4
+    router_method: str = "model"
 
 
 async def _update(
@@ -158,6 +171,81 @@ async def _graph_retrieval(
     return result.passages, result.notes, retrieval, result.usage
 
 
+async def _fused_retrieval(
+    deps: AnswerDeps,
+    document_id: uuid.UUID,
+    text: str,
+    strategy: ChunkStrategy,
+    timings: dict[str, float],
+) -> tuple[list[Candidate], str, dict[str, Any], Usage]:
+    """Vector and graph local retrieval side by side, their passages fused with RRF.
+    Each keeps its own ranking; a passage both found rises to the top."""
+    vector_timings: dict[str, float] = {}
+    graph_timings: dict[str, float] = {}
+    start = time.perf_counter()
+    (vector, _, vector_trace), (graph, notes, graph_trace, usage) = await asyncio.gather(
+        _vector_retrieval(deps, document_id, text, strategy, vector_timings),
+        _graph_retrieval(deps, AnswerMode.GRAPH_LOCAL, document_id, text, graph_timings),
+    )
+    fuse_start = time.perf_counter()
+    timings.update(vector_timings)
+    for step, ms in graph_timings.items():
+        timings[f"graph_{step}" if step in timings else step] = ms
+    by_id: dict[uuid.UUID, Candidate] = {}
+    for rank, candidate in enumerate(vector, start=1):
+        candidate.vector_rank = rank
+        by_id[candidate.chunk_id] = candidate
+    for rank, candidate in enumerate(graph, start=1):
+        existing = by_id.setdefault(candidate.chunk_id, candidate)
+        existing.graph_rank = rank
+    scores = reciprocal_rank_fusion(
+        [[c.chunk_id for c in vector], [c.chunk_id for c in graph]], k=DEFAULT_K
+    )
+    fused: list[Candidate] = []
+    for rank, (chunk_id, score) in enumerate(scores.items(), start=1):
+        candidate = by_id[chunk_id]
+        candidate.fused_rank, candidate.fused_score = rank, round(score, 6)
+        candidate.rerank_rank = candidate.rerank_score = None
+        candidate.selected = rank <= deps.top_k
+        fused.append(candidate)
+    passages = [c for c in fused if c.selected]
+    timings["fuse"] = round((time.perf_counter() - fuse_start) * 1000, 2)
+    timings["retrieve_parallel"] = round((time.perf_counter() - start) * 1000, 2)
+    retrieval: dict[str, Any] = {
+        "mode": AnswerMode.FUSED.value,
+        "candidates": [c.as_dict() for c in fused],
+        "selected": [str(c.chunk_id) for c in passages],
+        "reranker": vector_trace.get("reranker"),
+        "reranker_error": vector_trace.get("reranker_error"),
+        "graph": graph_trace.get("graph"),
+        "notes": notes,
+        "params": {
+            "vector": vector_trace["params"],
+            "graph": graph_trace["params"],
+            "rrf_k": DEFAULT_K,
+            "top_k": deps.top_k,
+        },
+    }
+    return passages, notes, retrieval, usage
+
+
+async def _route(deps: AnswerDeps, question: Question, document: Document) -> Route:
+    graph_ready = document.graph_status is GraphStatus.READY and deps.graph is not None
+    names: list[str] = []
+    if question.mode is AnswerMode.AUTO and graph_ready and deps.graph is not None:
+        for entity in await store.document_entities(deps.graph, document.id):
+            names.append(entity.name)
+            names.extend(entity.aliases)
+    return await route(
+        question.text,
+        requested=question.mode,
+        graph_ready=graph_ready,
+        entity_names=names,
+        chat=deps.chat,
+        method="rules" if deps.router_method == "rules" else "model",
+    )
+
+
 async def answer_question(deps: AnswerDeps, question_id: uuid.UUID) -> bool:
     channel = question_channel(question_id)
 
@@ -177,10 +265,36 @@ async def answer_question(deps: AnswerDeps, question_id: uuid.UUID) -> bool:
                 raise LookupError(f"question {question_id} not found")
             text, document_id, strategy = question.text, question.document_id, question.strategy
             mode = question.mode
+            routed = bool(question.route)
+            if not routed:
+                document = await session.get(Document, document_id)
+                assert document is not None
+                if mode is AnswerMode.AUTO:
+                    await emit(QuestionEventKind.STATUS, "Choosing a strategy", step="routing")
+                decision = await _route(deps, question, document)
         map_usage = Usage(0, 0)
 
+        if not routed:
+            mode = decision.mode
+            timings["route"] = decision.ms
+            await _update(deps.sessions, question_id, mode=mode, route=decision.as_dict())
+            await emit(
+                QuestionEventKind.ROUTED,
+                f"{MODE_LABELS[mode]}: {decision.reason}",
+                **decision.as_dict(),
+            )
+
         await _update(deps.sessions, question_id, status=QuestionStatus.RETRIEVING)
-        if mode is AnswerMode.VECTOR:
+        if mode is AnswerMode.FUSED:
+            await emit(
+                QuestionEventKind.STATUS,
+                "Searching the document and the knowledge graph",
+                step="retrieving",
+            )
+            passages, notes, retrieval, map_usage = await _fused_retrieval(
+                deps, document_id, text, strategy, timings
+            )
+        elif mode is AnswerMode.VECTOR:
             await emit(QuestionEventKind.STATUS, "Searching the document", step="retrieving")
             passages, notes, retrieval = await _vector_retrieval(
                 deps, document_id, text, strategy, timings

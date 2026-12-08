@@ -20,15 +20,19 @@ class InvalidQuestion(ValueError):
     pass
 
 
-async def ask(
+# Modes that read the knowledge graph. AUTO is not one of them: without a ready graph
+# the router answers with vector search and says so.
+GRAPH_MODES = frozenset({AnswerMode.GRAPH_LOCAL, AnswerMode.GRAPH_GLOBAL, AnswerMode.FUSED})
+MAX_COMPARED = 4
+
+
+async def _validate(
     session: AsyncSession,
-    queue: ArqRedis,
     settings: Settings,
     document_id: uuid.UUID,
     text: str,
-    strategy: ChunkStrategy = ChunkStrategy.STRUCTURE,
-    mode: AnswerMode = AnswerMode.VECTOR,
-) -> Question:
+    modes: list[AnswerMode],
+) -> str:
     text = text.strip()
     if not text:
         raise InvalidQuestion("The question is empty.")
@@ -39,13 +43,58 @@ async def ask(
         raise InvalidQuestion("Document not found.")
     if document.status is not DocumentStatus.READY:
         raise InvalidQuestion("The document is still being processed.")
-    if mode is not AnswerMode.VECTOR and document.graph_status is not GraphStatus.READY:
+    if GRAPH_MODES.intersection(modes) and document.graph_status is not GraphStatus.READY:
         raise InvalidQuestion(
             f"The knowledge graph is {document.graph_status.value}; graph answers need it ready."
         )
+    return text
 
+
+async def ask(
+    session: AsyncSession,
+    queue: ArqRedis,
+    settings: Settings,
+    document_id: uuid.UUID,
+    text: str,
+    strategy: ChunkStrategy = ChunkStrategy.STRUCTURE,
+    mode: AnswerMode = AnswerMode.AUTO,
+) -> Question:
+    text = await _validate(session, settings, document_id, text, [mode])
     question = Question(document_id=document_id, text=text, strategy=strategy, mode=mode)
     session.add(question)
     await session.commit()
     await queue.enqueue_job("answer_question", str(question.id))
     return question
+
+
+async def compare(
+    session: AsyncSession,
+    queue: ArqRedis,
+    settings: Settings,
+    document_id: uuid.UUID,
+    text: str,
+    modes: list[AnswerMode],
+    strategy: ChunkStrategy = ChunkStrategy.STRUCTURE,
+) -> list[Question]:
+    """Ask the same question once per mode, as one comparison. The answers run as
+    separate jobs, so they stream side by side and are timed independently."""
+    unique = list(dict.fromkeys(modes))
+    if not 2 <= len(unique) <= MAX_COMPARED:
+        raise InvalidQuestion(f"Compare between 2 and {MAX_COMPARED} different modes.")
+    text = await _validate(session, settings, document_id, text, unique)
+    comparison_id = uuid.uuid4()
+    questions = [
+        Question(
+            document_id=document_id,
+            text=text,
+            strategy=strategy,
+            mode=mode,
+            comparison_id=comparison_id,
+        )
+        for mode in unique
+    ]
+    session.add_all(questions)
+    await session.commit()
+    for question in questions:
+        await queue.enqueue_job("answer_question", str(question.id))
+    return questions

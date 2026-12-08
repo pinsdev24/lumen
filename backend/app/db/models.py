@@ -62,9 +62,11 @@ class GraphStatus(enum.StrEnum):
 
 
 class AnswerMode(enum.StrEnum):
+    AUTO = "auto"  # requested only: the router picks one of the modes below
     VECTOR = "vector"
     GRAPH_LOCAL = "graph_local"
     GRAPH_GLOBAL = "graph_global"
+    FUSED = "fused"  # vector and graph local passages, fused with RRF
 
 
 class QuestionStatus(enum.StrEnum):
@@ -189,6 +191,10 @@ class Question(Base):
     mode: Mapped[AnswerMode] = mapped_column(
         _pg_enum(AnswerMode, "answer_mode"), default=AnswerMode.VECTOR
     )
+    # The router's decision: requested mode, chosen mode, question type, reason, signals.
+    route: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    # Questions asked together in compare mode share this id.
+    comparison_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
     status: Mapped[QuestionStatus] = mapped_column(
         _pg_enum(QuestionStatus, "question_status"), default=QuestionStatus.QUEUED
     )

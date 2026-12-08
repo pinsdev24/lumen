@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     local_search_relations: int = Field(default=30, ge=1, le=300)
     global_max_communities: int = Field(default=8, ge=1, le=100)
 
+    # Router: "model" asks the chat model to classify each AUTO question (one short
+    # structured call) and falls back to the rules; "rules" never calls a model.
+    router_method: Literal["model", "rules"] = "model"
+
     # Showcase mode for the hosted demo: replay, rate limits and a hard spend cap.
     demo_mode: bool = False
     demo_daily_budget_usd: float = Field(default=0.03, ge=0)

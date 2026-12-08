@@ -1,7 +1,9 @@
 enum AnswerMode {
+  AUTO
   VECTOR
   GRAPH_LOCAL
   GRAPH_GLOBAL
+  FUSED
 }
 
 """The part of the knowledge graph a graph answer used."""
@@ -52,6 +54,12 @@ type Community {
   """Member entities, most mentioned first."""
   entities(limit: Int! = 50): [Entity!]!
   parent: Community
+}
+
+"""One question answered in several modes."""
+type Comparison {
+  id: ID!
+  questions: [Question!]!
 }
 
 """Date with time (isoformat)"""
@@ -174,9 +182,14 @@ type Mutation {
   reprocessDocument(id: ID!): PipelineRun!
 
   """
-  Ask a question about a processed document. The answer streams through the questionEvents subscription.
+  Ask a question about a processed document. AUTO lets the router pick the mode. The answer streams through the questionEvents subscription.
   """
-  askQuestion(documentId: ID!, question: String!, strategy: ChunkStrategy! = STRUCTURE, mode: AnswerMode! = VECTOR): Question!
+  askQuestion(documentId: ID!, question: String!, strategy: ChunkStrategy! = STRUCTURE, mode: AnswerMode! = AUTO): Question!
+
+  """
+  Ask one question in 2 to 4 modes side by side. Each answer streams through its own questionEvents subscription.
+  """
+  compareQuestion(documentId: ID!, question: String!, modes: [AnswerMode!]!, strategy: ChunkStrategy! = STRUCTURE): Comparison!
 }
 
 type PathCommunity {
@@ -240,6 +253,7 @@ type Query {
   document(id: ID!): Document
   run(id: ID!): PipelineRun
   question(id: ID!): Question
+  comparison(id: ID!): Comparison
   entity(id: ID!): Entity
   community(id: ID!): Community
 
@@ -255,7 +269,13 @@ type Question {
   documentId: ID!
   text: String!
   strategy: ChunkStrategy!
+
+  """The mode used; AUTO until the router has chosen."""
   mode: AnswerMode!
+  route: Route
+
+  """Shared by the questions of one comparison."""
+  comparisonId: ID
   status: QuestionStatus!
   answer: String!
   answerPath: AnswerPath
@@ -297,6 +317,7 @@ type QuestionEvent {
 
 enum QuestionEventKind {
   STATUS
+  ROUTED
   RETRIEVAL
   TOKEN
   ANSWERED
@@ -339,10 +360,47 @@ type RetrievalCandidate {
   rerankScore: Float
   selected: Boolean!
 
+  """Fused answers: rank among vector passages."""
+  vectorRank: Int
+
+  """Fused answers: rank among graph passages."""
+  graphRank: Int
+
   """
   The [n] the answer uses for this chunk, when it was given to the model.
   """
   passageNumber: Int
+}
+
+"""How the strategy for a question was chosen."""
+type Route {
+  requested: AnswerMode!
+  mode: AnswerMode!
+
+  """fact, multi_hop, theme or mixed; null when the reader chose the mode."""
+  questionType: String
+
+  """model, rules, or user (reader's choice)."""
+  method: String!
+  reason: String!
+  signals: RouteSignals!
+
+  """Why the router model was not used."""
+  error: String
+
+  """A graph mode was chosen but the graph was not ready."""
+  downgraded: Boolean!
+  ms: Float!
+}
+
+"""Wording and graph signals the router's rules found."""
+type RouteSignals {
+  themeTerms: [String!]!
+  multiHopTerms: [String!]!
+  factTerms: [String!]!
+
+  """Graph entities the question names."""
+  entities: [String!]!
 }
 
 enum RunStatus {

@@ -69,6 +69,9 @@ class Candidate:
     rerank_rank: int | None = None
     rerank_score: float | None = None
     selected: bool = False
+    # Fused answers: the passage's rank in the vector and graph lists that were fused.
+    vector_rank: int | None = None
+    graph_rank: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
         data = asdict(self)

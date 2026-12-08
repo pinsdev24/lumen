@@ -116,6 +116,7 @@ async def answer_question(ctx: dict[str, Any], question_id: str) -> bool:
         local_relations=settings.local_search_relations,
         global_communities=settings.global_max_communities,
         concurrency=settings.graph_concurrency,
+        router_method=settings.router_method,
     )
     return await run_answer(deps, uuid.UUID(question_id))
 
