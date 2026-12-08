@@ -12,6 +12,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "d3-drag": "^3.0.1",
+    "d3-force": "^3.0.1",
+    "d3-selection": "^3.0.1",
+    "d3-zoom": "^3.0.1",
     "graphql": "^17.1.0",
     "graphql-ws": "^6.5.0",
     "next": "16.5.1",
@@ -24,6 +28,10 @@
     "@graphql-codegen/cli": "^8.0.0",
     "@graphql-codegen/client-preset": "^7.0.1",
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/d3-drag": "^3.0.7",
+    "@types/d3-force": "^3.0.10",
+    "@types/d3-selection": "^3.0.14",
+    "@types/d3-zoom": "^3.0.9",
     "@types/node": "^22.20.7",
     "@types/react": "^19",
     "@types/react-dom": "^19",

@@ -71,6 +71,83 @@ export function StageSummary({ stage, summary }: { stage: Stage; summary: Summar
           <Stat label="indexes" value={(summary.indexes as string[]).join(", ")} />
         </div>
       );
+    case "EXTRACT_GRAPH": {
+      const types = Object.entries((summary.types as Record<string, number>) ?? {}).slice(0, 6);
+      const tokens = summary.tokens as { input: number; output: number } | undefined;
+      return (
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-6">
+            <Stat label="chunks read" value={Number(summary.chunks)} />
+            <Stat label="entity mentions" value={Number(summary.entity_mentions)} />
+            <Stat label="relation mentions" value={Number(summary.relation_mentions)} />
+            {Number(summary.failed_chunks) > 0 && (
+              <Stat label="chunks failed" value={Number(summary.failed_chunks)} />
+            )}
+          </div>
+          {types.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 text-xs">
+              {types.map(([t, n]) => (
+                <span key={t} className="rounded-full bg-border/60 px-2 py-0.5">
+                  {t} <span className="text-muted">{n}</span>
+                </span>
+              ))}
+            </div>
+          )}
+          <p className="text-xs text-muted">
+            {String(summary.model)}
+            {tokens ? ` · ${tokens.input.toLocaleString()} in, ${tokens.output.toLocaleString()} out tokens` : ""}
+          </p>
+        </div>
+      );
+    }
+    case "RESOLVE_ENTITIES": {
+      const merges = (summary.merges as { kept: string; merged: string; reason: string }[]) ?? [];
+      return (
+        <div className="space-y-3">
+          <div className="flex gap-6">
+            <Stat label="mentions" value={Number(summary.mentions)} />
+            <Stat label="entities" value={Number(summary.entities)} />
+            <Stat label="relations" value={Number(summary.relations)} />
+          </div>
+          {merges.length > 0 && (
+            <ul className="space-y-0.5 text-xs">
+              {merges.slice(0, 5).map((m, i) => (
+                <li key={i} className="truncate">
+                  <span className="text-muted">{m.merged}</span> → {m.kept}{" "}
+                  <span className="text-muted">({m.reason})</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      );
+    }
+    case "COMMUNITIES": {
+      const levels = Object.entries((summary.communities as Record<string, number>) ?? {});
+      return (
+        <div className="flex flex-wrap gap-6">
+          {levels.map(([level, n]) => (
+            <Stat key={level} label={level === "level_0" ? "fine communities" : "coarse communities"} value={n} />
+          ))}
+          <Stat label="modularity" value={Number(summary.modularity).toFixed(2)} />
+        </div>
+      );
+    }
+    case "SUMMARIZE": {
+      const titles = (summary.titles as { title: string; size: number; level: number }[]) ?? [];
+      return (
+        <div className="space-y-2">
+          <Stat label="community reports" value={Number(summary.reports)} />
+          <ul className="space-y-0.5 text-xs">
+            {titles.map((t, i) => (
+              <li key={i} className="truncate">
+                {t.title} <span className="text-muted">({t.size} entities)</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      );
+    }
     default:
       return null;
   }

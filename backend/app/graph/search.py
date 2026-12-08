@@ -318,7 +318,9 @@ async def global_search(
                 "relevance": relevance[c.id],
                 "points": [p["point"] for p in pts],
             }
-            for c, (pts, _) in zip(candidates, mapped, strict=True)
+            for c, (pts, _) in sorted(
+                zip(candidates, mapped, strict=True), key=lambda pair: -relevance[pair[0].id]
+            )
         ],
         timings_ms=timings,
         usage=usage,

@@ -5,6 +5,7 @@ export const QuestionFields = graphql(`
     id
     text
     strategy
+    mode
     status
     answer
     error
@@ -46,6 +47,32 @@ export const QuestionFields = graphql(`
       inputTokens
       outputTokens
     }
+    answerPath {
+      notes
+      entities {
+        id
+        name
+        type
+        description
+        score
+        seed
+      }
+      relations {
+        id
+        sourceId
+        targetId
+        description
+        weight
+      }
+      communities {
+        id
+        title
+        level
+        summary
+        relevance
+        points
+      }
+    }
   }
 `);
 
@@ -71,8 +98,13 @@ export const QuestionEvents = graphql(`
 `);
 
 export const AskQuestion = graphql(`
-  mutation AskQuestion($documentId: ID!, $question: String!, $strategy: ChunkStrategy!) {
-    askQuestion(documentId: $documentId, question: $question, strategy: $strategy) {
+  mutation AskQuestion(
+    $documentId: ID!
+    $question: String!
+    $strategy: ChunkStrategy!
+    $mode: AnswerMode!
+  ) {
+    askQuestion(documentId: $documentId, question: $question, strategy: $strategy, mode: $mode) {
       id
       text
       status
@@ -88,6 +120,7 @@ export const QuestionHistory = graphql(`
       questions(limit: 20) {
         id
         text
+        mode
         status
         createdAt
       }

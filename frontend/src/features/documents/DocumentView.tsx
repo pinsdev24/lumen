@@ -7,6 +7,7 @@ import { useMutation, useQuery } from "urql";
 import { graphql } from "@/graphql/generated";
 import { AskPanel } from "@/features/ask/AskPanel";
 import { ChunkExplorer } from "@/features/chunks/ChunkExplorer";
+import { GraphExplorer } from "@/features/graph/GraphExplorer";
 import { PipelineView } from "@/features/pipeline-view/PipelineView";
 import { StatusBadge } from "./StatusBadge";
 
@@ -16,6 +17,7 @@ const DocumentQuery = graphql(`
       id
       filename
       status
+      graphStatus
       pageCount
       runs {
         id
@@ -34,13 +36,22 @@ const Reprocess = graphql(`
   }
 `);
 
-type Tab = "ask" | "pipeline" | "chunks";
+type Tab = "ask" | "graph" | "pipeline" | "chunks";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "ask", label: "Ask" },
+  { id: "graph", label: "Graph" },
   { id: "pipeline", label: "Pipeline" },
   { id: "chunks", label: "Chunks" },
 ];
+
+const GRAPH_LABEL: Record<string, string> = {
+  PENDING: "graph pending",
+  BUILDING: "building graph",
+  READY: "graph ready",
+  FAILED: "graph failed",
+  SKIPPED: "graph skipped",
+};
 
 export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -63,9 +74,12 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
   const run = doc.runs.find((r) => r.id === search.get("run")) ?? doc.runs[0];
   const live = run ? run.status === "QUEUED" || run.status === "RUNNING" : false;
   const ready = doc.status === "READY";
+  const graphReady = doc.graphStatus === "READY";
+  const unavailable = (t: Tab) =>
+    (t === "ask" && !ready) || (t === "graph" && !graphReady && doc.graphStatus !== "BUILDING");
   const requested = search.get("tab") as Tab | null;
   const tab: Tab =
-    requested && TABS.some((t) => t.id === requested) && (requested !== "ask" || ready)
+    requested && TABS.some((t) => t.id === requested) && !unavailable(requested)
       ? requested
       : ready
         ? "ask"
@@ -94,6 +108,15 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{doc.filename}</h1>
           <StatusBadge status={doc.status} />
+          {doc.graphStatus !== "PENDING" && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-xs ${
+                doc.graphStatus === "FAILED" ? "bg-red-500/10 text-red-600" : "bg-border/60 text-muted"
+              }`}
+            >
+              {GRAPH_LABEL[doc.graphStatus]}
+            </span>
+          )}
           {doc.pageCount && <span className="text-sm text-muted">{doc.pageCount} pages</span>}
           <button
             type="button"
@@ -111,8 +134,8 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
             key={t.id}
             type="button"
             onClick={() => showTab(t.id)}
-            disabled={t.id === "ask" && !ready}
-            title={t.id === "ask" && !ready ? "Available once the pipeline has finished" : undefined}
+            disabled={unavailable(t.id)}
+            title={unavailable(t.id) ? "Available once the pipeline has built it" : undefined}
             className={`-mb-px border-b-2 px-4 py-2 text-sm disabled:opacity-40 ${
               tab === t.id
                 ? "border-foreground font-medium"
@@ -123,7 +146,8 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
           </button>
         ))}
       </nav>
-      {tab === "ask" && <AskPanel documentId={doc.id} />}
+      {tab === "ask" && <AskPanel documentId={doc.id} graphReady={graphReady} />}
+      {tab === "graph" && <GraphExplorer documentId={doc.id} />}
       {tab === "pipeline" && run && (
         <section className="space-y-4">
           <p className="text-sm text-muted">
