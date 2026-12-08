@@ -1,0 +1,25 @@
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from arq.connections import ArqRedis
+from redis.asyncio import Redis
+from strawberry.fastapi import BaseContext
+
+from app.config import Settings
+from app.services.health import Check
+
+
+@dataclass
+class AppResources:
+    """Long-lived clients created at startup and shared by every request."""
+
+    settings: Settings
+    redis: Redis
+    queue: ArqRedis | None
+    health_checks: Mapping[str, Check]
+
+
+class Context(BaseContext):
+    def __init__(self, resources: AppResources) -> None:
+        super().__init__()
+        self.resources = resources
