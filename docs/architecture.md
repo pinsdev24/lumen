@@ -32,7 +32,14 @@ still being built.
 | Chunk | Fixed-size windows with overlap, and structure-aware chunks per section with their heading path | counts and token sizes per strategy |
 | Embed | Embeds `heading path + text` per chunk, in batches | vectors, model, dimensions |
 | Index | Refreshes planner statistics for the HNSW and GIN indexes | searchable chunks |
-| Graph stages | Skipped until M3 | reason |
+| Extract graph | One structured-output call per chunk: entities and relations ([ADR 0008](adr/0008-graphrag-pipeline-and-search.md)) | progress per chunk, counts, failures |
+| Resolve entities | Merges mentions (name, acronym, spelling, embedding), writes the graph to Neo4j | entities, relations, every merge |
+| Communities | Leiden (networkx) at two levels: fine communities and coarse themes | community sizes per level |
+| Summarize | A report (title, summary, findings) per community, themes first, capped | reports written |
+
+The graph stages are skipped, with a reason, when `GRAPH_ENABLED=false` or no chat model
+is configured. The document is marked ready after indexing; its separate `graphStatus`
+(pending, building, ready, failed, skipped) gates the graph answer modes.
 
 Each stage emits `started`, `progress` and `completed` (or `failed`) events to a Redis
 Stream for the run ([ADR 0003](adr/0003-event-streams-per-run.md)) and to the
@@ -66,13 +73,33 @@ question, so the browser receives typed candidates without a second request. Cli
 citation opens its page in the PDF viewer (pdf.js) with the chunk's boxes highlighted.
 Reasoning: [ADR 0007](adr/0007-hybrid-retrieval-and-cited-answers.md).
 
-From M3 a router will pick per question between this path and GraphRAG:
+### Graph answers
+
+`askQuestion` takes a `mode`. Besides `VECTOR` (above) there are two graph modes, both
+returning numbered Postgres chunks, so citations, highlights and the inspector work the
+same way:
+
+```
+GRAPH_LOCAL:  question ─▶ embed ─▶ Neo4j vector index: nearest entities (seeds)
+                                    ─▶ strongest relations, neighbours, their communities
+                                    ─▶ chunks scored by seed similarity + relation weight
+GRAPH_GLOBAL: question ─▶ map: scored points from each theme's report (concurrent)
+                                    ─▶ best points as notes, chunks behind the best themes
+both:         numbered passages + graph notes (not citable) ─▶ LLM ─▶ checked [n] citations
+```
+
+The entities, relations and communities used are stored as the question's `answerPath`
+and drawn under the answer. The `Document.graph` field exposes the graph over GraphQL
+with nested `relations`, `communities` and `sourceChunks`, so the explorer loads an
+entity and its neighbourhood in one query.
+
+In M4 a router will pick per question between these paths:
 
 | Question shape | Strategy |
 | --- | --- |
-| A specific fact or passage | Vector (above) |
-| Connections between named things (multi-hop) | Graph local: entities, neighbourhood, source chunks |
-| Themes across the whole document | Graph global: map-reduce over community summaries |
+| A specific fact or passage | Vector |
+| Connections between named things (multi-hop) | Graph local |
+| Themes across the whole document | Graph global |
 | Unclear or mixed | Both, fused before generation |
 
 ## Decisions

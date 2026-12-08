@@ -5,12 +5,14 @@ Lumen builds two indexes from the same document, a vector index and a knowledge 
 then routes each question to vector RAG, GraphRAG, or both, and cites every claim back
 to a highlighted passage.
 
-> Status: **M2, cited answers.** Upload a PDF, watch it get parsed, chunked, embedded
-> and indexed, then ask questions: answers stream in with citations that open the exact
-> passage in the PDF, next to an inspector showing every candidate's scores. GraphRAG
-> lands in M3. See the [roadmap](#roadmap).
+> Status: **M3, GraphRAG.** Upload a PDF and watch it get parsed, chunked, embedded,
+> indexed, and turned into a knowledge graph with communities and reports. Ask a
+> question with vector RAG, graph local search or graph global search: every answer
+> streams in with citations that open the exact passage in the PDF, and graph answers
+> show the path they took through the graph. The router and compare mode land in M4.
+> See the [roadmap](#roadmap).
 
-![A cited answer with the retrieval inspector and the highlighted passage](docs/images/ask-answer.png)
+![The knowledge graph explorer with a community selected](docs/images/graph-explorer.png)
 
 ## Why two retrieval strategies
 
@@ -36,14 +38,20 @@ make models               # pulls the local models into Ollama, once (a few GB)
 | GraphQL API and playground | http://localhost:8000/graphql |
 | Neo4j Browser | http://localhost:7474 |
 
-Drop a PDF on the home page to watch each stage stream live. When it is ready, ask a
-question in the **Ask** tab: click a citation to see its passage highlighted in the PDF,
-and read the retrieval inspector to see why each passage was used. **Pipeline** replays
-the ingestion run and **Chunks** browses both chunking strategies.
+Drop a PDF on the home page to watch each stage stream live. Vector stages finish first,
+so you can ask questions while the graph is still being built. In the **Ask** tab pick a
+mode: **Vector** for specific facts, **Graph: local** for how named things connect,
+**Graph: global** for themes across the document. Click a citation to see its passage
+highlighted in the PDF, and read the retrieval inspector (and, for graph answers, the
+answer path) to see why each passage was used. **Graph** explores the entities,
+relations and communities with their reports, **Pipeline** replays the ingestion run
+and **Chunks** browses both chunking strategies.
 
 To answer with Claude instead of the local model, set `LLM_PROVIDER=anthropic` and
 `ANTHROPIC_API_KEY` in `.env` (any OpenAI-compatible server works too, see
 [`.env.example`](.env.example)).
+
+![A graph local answer with its path through the graph and the cited passage](docs/images/ask-answer-path.png)
 
 ![Pipeline view of an uploaded PDF](docs/images/pipeline-view.png)
 
@@ -96,7 +104,7 @@ fails if it drifts from the code, and the frontend generates its types from it.
 | M1 Live pipeline | Parse, chunk, embed, index; live pipeline view | Upload a PDF and watch every stage |
 | M2 Vector RAG | Hybrid search, RRF, reranker, streaming cited answers | Citations open the right passage |
 | M3 GraphRAG | Extraction, entity resolution, Leiden, local and global search | Graph explorer shows the answer path |
-| M4 Router and evals | Router, fusion, compare mode, per-strategy evals | README shows where each strategy wins |
+| M4 Router and evals | Router, fusion, compare mode, per-strategy evals, OpenTelemetry traces | README shows where each strategy wins |
 | M5 Ship | Cost-capped demo mode, deploy, video | Public demo link |
 
 ## License
