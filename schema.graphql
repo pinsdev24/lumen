@@ -1,0 +1,74 @@
+"""Date with time (isoformat)"""
+scalar DateTime
+
+enum EventKind {
+  STARTED
+  PROGRESS
+  COMPLETED
+  FAILED
+}
+
+type Health {
+  status: HealthStatus!
+  version: String!
+  demoMode: Boolean!
+  services: [ServiceHealth!]!
+}
+
+enum HealthStatus {
+  OK
+  DEGRADED
+}
+
+"""
+The `JSON` scalar type represents JSON values as specified by [ECMA-404](https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf).
+"""
+scalar JSON @specifiedBy(url: "https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf")
+
+type Mutation {
+  """
+  Start a pipeline run with placeholder stages, to exercise the queue, worker and event stream end to end. Replaced by document upload in M1.
+  """
+  startDryRun: ID!
+}
+
+type PipelineEvent {
+  runId: ID!
+  stage: Stage!
+  kind: EventKind!
+  message: String!
+  progress: Float
+  data: JSON!
+  at: DateTime!
+}
+
+type Query {
+  """Status of the API and every dependency it needs."""
+  health: Health!
+
+  """Pipeline stages in the order the worker runs them."""
+  pipelineStages: [Stage!]!
+}
+
+type ServiceHealth {
+  name: String!
+  ok: Boolean!
+  latencyMs: Float!
+  detail: String!
+}
+
+enum Stage {
+  PARSE
+  CHUNK
+  EMBED
+  INDEX
+  EXTRACT_GRAPH
+  RESOLVE_ENTITIES
+  COMMUNITIES
+  SUMMARIZE
+}
+
+type Subscription {
+  """Live events of one pipeline run, until it ends."""
+  runEvents(runId: ID!): PipelineEvent!
+}

@@ -1,0 +1,47 @@
+"""Runtime configuration, read from environment variables (see .env.example)."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "lumen"
+    environment: Literal["local", "test", "production"] = "local"
+
+    # Postgres: source of truth for documents, chunks, vectors, runs and events.
+    database_url: str = "postgresql+asyncpg://lumen:lumen@localhost:5432/lumen"
+
+    # Redis: arq job queue and per-run event streams.
+    redis_url: str = "redis://localhost:6379/0"
+
+    # Neo4j: the knowledge graph (entities, relations, communities).
+    neo4j_uri: str = "bolt://localhost:7687"
+    neo4j_user: str = "neo4j"
+    neo4j_password: str = "lumen-dev-password"
+
+    # Model providers. Ollama is the default so the project runs offline at no cost.
+    llm_provider: Literal["ollama", "anthropic", "openai"] = "ollama"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_chat_model: str = "qwen3:4b"
+    ollama_embed_model: str = "nomic-embed-text"
+    embedding_dimensions: int = 768
+    anthropic_api_key: str | None = None
+    openai_api_key: str | None = None
+    openai_base_url: str | None = None
+
+    # Showcase mode for the hosted demo: replay, rate limits and a hard spend cap.
+    demo_mode: bool = False
+    demo_daily_budget_usd: float = Field(default=0.03, ge=0)
+
+    cors_origins: list[str] = ["http://localhost:3000"]
+    health_timeout_seconds: float = 2.0
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
