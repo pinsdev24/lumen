@@ -14,18 +14,26 @@ from app.api.graphql.documents import (
     resolve_run,
     sessions,
 )
+from app.api.graphql.questions import (
+    QuestionEventType,
+    QuestionType,
+    resolve_question,
+)
 from app.api.graphql.types import (
+    ChunkStrategyEnum,
     Health,
     HealthStatus,
     PipelineEventType,
     ServiceHealthType,
     StageEnum,
 )
-from app.db.models import Document
+from app.db.models import ChunkStrategy, Document
+from app.generation.events import QuestionEvent, is_terminal, question_channel
 from app.pipeline.events import PIPELINE_ORDER
-from app.pipeline.publisher import subscribe
+from app.pipeline.publisher import read_stream, subscribe
 from app.services.documents import start_run
 from app.services.health import run_checks
+from app.services.questions import InvalidQuestion, ask
 
 
 def _app_version() -> str:
@@ -59,6 +67,7 @@ class Query:
     )
     document: DocumentType | None = strawberry.field(resolver=resolve_document)
     run: PipelineRunType | None = strawberry.field(resolver=resolve_run)
+    question: QuestionType | None = strawberry.field(resolver=resolve_question)
 
 
 @strawberry.type
@@ -81,6 +90,35 @@ class Mutation:
             await session.refresh(run)
             return PipelineRunType.from_model(run)
 
+    @strawberry.mutation(
+        description="Ask a question about a processed document. The answer streams through "
+        "the questionEvents subscription."
+    )
+    async def ask_question(
+        self,
+        info: Info[Context, None],
+        document_id: strawberry.ID,
+        question: str,
+        strategy: ChunkStrategyEnum = ChunkStrategy.STRUCTURE,  # type: ignore[valid-type]
+    ) -> QuestionType:
+        resources = info.context.resources
+        if resources.queue is None:
+            raise RuntimeError("The job queue is not available.")
+        async with sessions(info) as session:
+            try:
+                row = await ask(
+                    session,
+                    resources.queue,
+                    resources.settings,
+                    uuid.UUID(str(document_id)),
+                    question,
+                    strategy,
+                )
+            except InvalidQuestion as exc:
+                raise ValueError(str(exc)) from exc
+            await session.refresh(row)
+            return QuestionType.from_model(row)
+
 
 @strawberry.type
 class Subscription:
@@ -90,6 +128,19 @@ class Subscription:
     ) -> AsyncGenerator[PipelineEventType, None]:
         async for event in subscribe(info.context.resources.redis, uuid.UUID(str(run_id))):
             yield PipelineEventType.from_domain(event)
+
+    @strawberry.subscription(
+        description="Live events of one question (status, candidates, answer tokens), "
+        "from the first one, until it is answered or fails."
+    )
+    async def question_events(
+        self, info: Info[Context, None], question_id: strawberry.ID
+    ) -> AsyncGenerator[QuestionEventType, None]:
+        key = question_channel(uuid.UUID(str(question_id)))
+        async for event in read_stream(
+            info.context.resources.redis, key, QuestionEvent, is_terminal
+        ):
+            yield QuestionEventType.from_domain(event)
 
 
 schema = strawberry.Schema(query=Query, mutation=Mutation, subscription=Subscription)

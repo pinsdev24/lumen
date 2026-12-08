@@ -1,0 +1,36 @@
+"""Events of one question, streamed to the browser while the answer is produced."""
+
+import enum
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class QuestionEventKind(enum.StrEnum):
+    STATUS = "status"  # a step started: retrieving, reranking, generating
+    RETRIEVAL = "retrieval"  # every candidate with its scores
+    TOKEN = "token"  # a piece of the answer
+    ANSWERED = "answered"  # final answer, citations, timings and usage
+    FAILED = "failed"
+
+
+TERMINAL_KINDS = frozenset({QuestionEventKind.ANSWERED, QuestionEventKind.FAILED})
+
+
+class QuestionEvent(BaseModel):
+    question_id: uuid.UUID
+    kind: QuestionEventKind
+    message: str = ""
+    text: str = ""
+    data: dict[str, Any] = Field(default_factory=dict)
+    at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+def question_channel(question_id: uuid.UUID) -> str:
+    return f"lumen:question:{question_id}:events"
+
+
+def is_terminal(event: QuestionEvent) -> bool:
+    return event.kind in TERMINAL_KINDS

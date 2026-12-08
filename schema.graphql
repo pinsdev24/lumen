@@ -18,6 +18,11 @@ enum ChunkStrategy {
   STRUCTURE
 }
 
+type Citation {
+  n: Int!
+  chunkId: ID!
+}
+
 """Date with time (isoformat)"""
 scalar DateTime
 
@@ -32,6 +37,9 @@ type Document {
 
   """Runs of this document, newest first."""
   runs: [PipelineRun!]!
+
+  """Questions asked about this document, newest first."""
+  questions(limit: Int! = 20): [Question!]!
 }
 
 enum DocumentStatus {
@@ -70,6 +78,11 @@ type Mutation {
   Run the pipeline again for a document, replacing its chunks. Upload new documents with POST /api/documents.
   """
   reprocessDocument(id: ID!): PipelineRun!
+
+  """
+  Ask a question about a processed document. The answer streams through the questionEvents subscription.
+  """
+  askQuestion(documentId: ID!, question: String!, strategy: ChunkStrategy! = STRUCTURE): Question!
 }
 
 type PipelineEvent {
@@ -100,12 +113,94 @@ type Query {
   documents(limit: Int! = 50): [Document!]!
   document(id: ID!): Document
   run(id: ID!): PipelineRun
+  question(id: ID!): Question
 
   """Status of the API and every dependency it needs."""
   health: Health!
 
   """Pipeline stages in the order the worker runs them."""
   pipelineStages: [Stage!]!
+}
+
+type Question {
+  id: ID!
+  documentId: ID!
+  text: String!
+  strategy: ChunkStrategy!
+  status: QuestionStatus!
+  answer: String!
+  citations: [Citation!]!
+
+  """Numbers the model cited that match no passage."""
+  invalidCitations: [Int!]!
+
+  """Every fused candidate, in fused order."""
+  candidates: [RetrievalCandidate!]!
+  reranker: String
+  retrievalParams: JSON!
+  timings: [Timing!]!
+  usage: TokenUsage
+  provider: String
+  model: String
+  error: String
+  createdAt: DateTime!
+  finishedAt: DateTime
+}
+
+type QuestionEvent {
+  questionId: ID!
+  kind: QuestionEventKind!
+  message: String!
+
+  """A piece of the answer, on TOKEN events."""
+  text: String!
+  at: DateTime!
+
+  """
+  The question as stored when this event was sent. Resolved on RETRIEVAL, ANSWERED and FAILED events only (null otherwise), so the browser receives typed candidates and citations without a second request.
+  """
+  question: Question
+}
+
+enum QuestionEventKind {
+  STATUS
+  RETRIEVAL
+  TOKEN
+  ANSWERED
+  FAILED
+}
+
+enum QuestionStatus {
+  QUEUED
+  RETRIEVING
+  GENERATING
+  ANSWERED
+  FAILED
+}
+
+"""One chunk the retrievers returned, with its score at each step."""
+type RetrievalCandidate {
+  chunkId: ID!
+  ordinal: Int!
+  text: String!
+  headingPath: [String!]!
+  pageStart: Int!
+  pageEnd: Int!
+  bboxes: JSON!
+  denseRank: Int
+  denseScore: Float
+  keywordRank: Int
+  keywordScore: Float
+  fusedRank: Int!
+  fusedScore: Float!
+  rerankRank: Int
+  rerankScore: Float
+  selected: Boolean!
+
+  """
+  The [n] the answer uses for this chunk, when it was given to the model.
+  """
+  passageNumber: Int
 }
 
 enum RunStatus {
@@ -136,4 +231,19 @@ enum Stage {
 type Subscription {
   """Live events of one pipeline run, until it ends."""
   runEvents(runId: ID!): PipelineEvent!
+
+  """
+  Live events of one question (status, candidates, answer tokens), from the first one, until it is answered or fails.
+  """
+  questionEvents(questionId: ID!): QuestionEvent!
+}
+
+type Timing {
+  step: String!
+  ms: Float!
+}
+
+type TokenUsage {
+  inputTokens: Int!
+  outputTokens: Int!
 }

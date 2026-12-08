@@ -31,8 +31,19 @@ class Settings(BaseSettings):
     ollama_embed_model: str = "nomic-embed-text"
     embedding_dimensions: int = 768
     anthropic_api_key: str | None = None
+    anthropic_model: str = "claude-opus-5-5"
     openai_api_key: str | None = None
     openai_base_url: str | None = None
+    openai_chat_model: str | None = None
+
+    # Retrieval and answers. An empty RERANKER_MODEL turns reranking off.
+    reranker_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
+    model_cache_dir: str = "./data/models"
+    retrieval_candidates: int = Field(default=30, ge=1, le=200)
+    rerank_top: int = Field(default=20, ge=1, le=100)
+    answer_top_k: int = Field(default=6, ge=1, le=20)
+    answer_max_tokens: int = Field(default=4096, ge=256)
+    max_question_chars: int = Field(default=1000, ge=10)
 
     # Showcase mode for the hosted demo: replay, rate limits and a hard spend cap.
     demo_mode: bool = False

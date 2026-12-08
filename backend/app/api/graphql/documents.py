@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING, Annotated
 
 import strawberry
 from sqlalchemy import func, select
@@ -18,6 +19,9 @@ from app.api.graphql.types import (
     RunStatusEnum,
 )
 from app.db.models import Chunk, ChunkStrategy, Document, PipelineRun, StageEvent
+
+if TYPE_CHECKING:
+    from app.api.graphql.questions import QuestionType
 
 MAX_PAGE_SIZE = 200
 
@@ -111,6 +115,14 @@ class DocumentType:
                 .order_by(PipelineRun.created_at.desc())
             )
             return [PipelineRunType.from_model(r) for r in rows]
+
+    @strawberry.field(description="Questions asked about this document, newest first.")
+    async def questions(
+        self, info: Info[Context, None], limit: int = 20
+    ) -> list[Annotated["QuestionType", strawberry.lazy("app.api.graphql.questions")]]:
+        from app.api.graphql.questions import resolve_document_questions
+
+        return await resolve_document_questions(info, uuid.UUID(self.id), limit)
 
     @classmethod
     def from_model(cls, document: Document) -> "DocumentType":

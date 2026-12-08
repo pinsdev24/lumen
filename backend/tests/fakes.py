@@ -1,6 +1,8 @@
 import hashlib
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from typing import Any
+
+from app.providers.base import ChatMessage, Usage
 
 
 class FakeEmbedder:
@@ -29,3 +31,40 @@ class FakeQueue:
 
     async def enqueue_job(self, name: str, *args: Any, **kwargs: Any) -> None:
         self.jobs.append((name, args))
+
+
+class FakeReranker:
+    """Scores a passage by how many of the query's words it contains."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, int]] = []
+
+    async def rerank(self, query: str, passages: Sequence[str]) -> list[float]:
+        self.calls.append((query, len(passages)))
+        words = {w.strip("?.,").lower() for w in query.split()}
+        return [float(sum(w.strip(".,").lower() in words for w in p.split())) for p in passages]
+
+
+class FakeChat:
+    """Streams a scripted reply in small pieces, then reports usage."""
+
+    provider = "fake"
+    model = "fake-chat"
+
+    def __init__(self, reply: str = "", error: Exception | None = None) -> None:
+        self.reply = reply
+        self.error = error
+        self.prompts: list[tuple[str, list[ChatMessage]]] = []
+
+    async def stream(
+        self, system: str, messages: Sequence[ChatMessage], *, max_tokens: int
+    ) -> AsyncIterator[str | Usage]:
+        self.prompts.append((system, list(messages)))
+        for i in range(0, len(self.reply), 7):
+            yield self.reply[i : i + 7]
+        if self.error is not None:
+            raise self.error
+        yield Usage(input_tokens=123, output_tokens=45)
+
+    async def aclose(self) -> None:
+        return None
