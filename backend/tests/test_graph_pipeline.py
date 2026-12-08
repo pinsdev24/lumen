@@ -490,3 +490,61 @@ async def test_compare_asks_once_per_mode_and_graphql_returns_the_comparison(
     assert questions[1]["route"]["method"] == "user"
     assert any(c["graphRank"] for c in questions[2]["candidates"])
     await store.delete_document_graph(neo4j, document_id)
+
+
+async def test_an_answer_is_one_trace_with_route_retrieval_and_generation_spans(
+    db: Sessions,  # noqa: F811
+    redis: Redis,
+    neo4j: AsyncDriver,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    trace.set_tracer_provider(provider)
+
+    chat = FakeChat("RAG grounds the language model [1].", json_reply=routed_to("mixed"))
+    document_id, ok = await run_with_graph(db, redis, neo4j, tmp_path, chat)
+    assert ok
+    stages = {s.name for s in exporter.get_finished_spans()}
+    assert {"pipeline_run", "stage.parse", "stage.extract_graph"} <= stages
+    exporter.clear()
+    async with db() as session:
+        row = await ask(
+            session,
+            FakeQueue(),  # type: ignore[arg-type]
+            Settings(environment="test"),
+            document_id,
+            "How does RAG help a language model?",
+        )
+    deps = AnswerDeps(
+        sessions=db, redis=redis, embedder=FakeEmbedder(), reranker=None, chat=chat, graph=neo4j
+    )
+    assert await answer_question(deps, row.id)
+
+    spans = {s.name: s for s in exporter.get_finished_spans()}
+    assert {
+        "answer_question",
+        "route",
+        "retrieve",
+        "retrieve.vector",
+        "retrieve.graph_local",
+        "generate",
+    } <= set(spans)
+    root = spans["answer_question"]
+    assert root.attributes is not None
+    assert root.attributes["lumen.mode"] == "fused"
+    assert root.attributes["lumen.route.question_type"] == "mixed"
+    assert "lumen.timing_ms.total" in root.attributes
+    trace_ids = {s.context.trace_id for s in spans.values() if s.context}
+    assert len(trace_ids) == 1
+    assert spans["retrieve.vector"].parent is not None
+    assert spans["retrieve.vector"].parent.span_id == spans["retrieve"].context.span_id
+    generate = spans["generate"].attributes or {}
+    assert generate["gen_ai.request.model"] == chat.model
+    await store.delete_document_graph(neo4j, document_id)

@@ -14,10 +14,10 @@ from app.db.session import make_engine, make_sessionmaker
 from app.generation.answer import AnswerDeps
 from app.generation.answer import answer_question as run_answer
 from app.graph.store import ensure_schema, make_driver
+from app.observability import setup_tracing, shutdown_tracing, tracer
 from app.pipeline.events import Stage
 from app.pipeline.stages import HANDLERS
-from app.providers.factory import build_chat_model, build_reranker
-from app.providers.ollama import OllamaEmbedder
+from app.providers.factory import build_chat_model, build_embedder, build_reranker
 from app.retrieval.rerank import FastEmbedReranker
 from app.services.documents import mark_run_finished, mark_run_started
 from app.workers.pipeline import PipelineDeps, StageContext, execute_pipeline
@@ -28,14 +28,10 @@ logger = logging.getLogger(__name__)
 async def startup(ctx: dict[str, Any]) -> None:
     settings = get_settings()
     ctx["settings"] = settings
+    setup_tracing("lumen-worker", settings.otel_exporter_otlp_endpoint)
     ctx["engine"] = make_engine(settings.database_url)
     ctx["sessions"] = make_sessionmaker(ctx["engine"])
-    ctx["embedder"] = OllamaEmbedder(
-        settings.ollama_base_url,
-        settings.ollama_embed_model,
-        settings.embedding_dimensions,
-        batch_size=settings.embed_batch_size,
-    )
+    ctx["embedder"] = build_embedder(settings)
     ctx["chat"] = build_chat_model(settings)
     ctx["graph"] = make_driver(settings.neo4j_uri, settings.neo4j_user, settings.neo4j_password)
     try:
@@ -49,6 +45,7 @@ async def startup(ctx: dict[str, Any]) -> None:
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
+    shutdown_tracing()
     await ctx["graph"].close()
     await ctx["chat"].aclose()
     await ctx["embedder"].aclose()
@@ -89,7 +86,12 @@ async def run_pipeline(ctx: dict[str, Any], run_id: str) -> bool:
             structured_max_tokens=settings.graph_structured_max_tokens,
         ),
     )
-    ok = await execute_pipeline(stage_ctx, HANDLERS)
+    with tracer.start_as_current_span(
+        "pipeline_run",
+        attributes={"lumen.run.id": run_id, "lumen.document.id": str(document_id)},
+    ) as span:
+        ok = await execute_pipeline(stage_ctx, HANDLERS)
+        span.set_attribute("lumen.succeeded", ok)
     async with sessions() as session:
         await mark_run_finished(
             session, rid, document_id, ok, vector_ready=Stage.INDEX in stage_ctx.outputs
@@ -97,10 +99,10 @@ async def run_pipeline(ctx: dict[str, Any], run_id: str) -> bool:
     return ok
 
 
-async def answer_question(ctx: dict[str, Any], question_id: str) -> bool:
-    """arq job: answer one question and stream its progress."""
+def answer_deps(ctx: dict[str, Any]) -> AnswerDeps:
+    """The answer job's dependencies, from the worker context (also used by evals)."""
     settings = ctx["settings"]
-    deps = AnswerDeps(
+    return AnswerDeps(
         sessions=ctx["sessions"],
         redis=ctx["redis"],
         embedder=ctx["embedder"],
@@ -118,7 +120,11 @@ async def answer_question(ctx: dict[str, Any], question_id: str) -> bool:
         concurrency=settings.graph_concurrency,
         router_method=settings.router_method,
     )
-    return await run_answer(deps, uuid.UUID(question_id))
+
+
+async def answer_question(ctx: dict[str, Any], question_id: str) -> bool:
+    """arq job: answer one question."""
+    return await run_answer(answer_deps(ctx), uuid.UUID(question_id))
 
 
 class WorkerSettings:

@@ -1,0 +1,192 @@
+# Eval set for samples/saltmarsh-annual-report.pdf (an original text written for Lumen).
+#
+# type: the question shape the router should recognise.
+#   fact      -> best answered by vector search
+#   multi_hop -> needs facts linked across the document (graph local)
+#   theme     -> asks about the document as a whole (graph global)
+# evidence: exact phrases from the document that a good set of passages contains
+#   (matched case- and whitespace-insensitively). Recall@k is the share of them found
+#   in the top k passages; MRR uses the first passage that contains any of them.
+# key_points: what a complete answer says. The judge scores coverage against them.
+
+document: ../../../samples/saltmarsh-annual-report.pdf  # relative to this file
+questions:
+  # ---- fact -------------------------------------------------------------------
+  - id: f1
+    type: fact
+    question: In what year was the cooperative founded?
+    evidence: ["It was founded in 1987"]
+    key_points: ["The cooperative was founded in 1987."]
+  - id: f2
+    type: fact
+    question: How many residents does the cooperative serve?
+    evidence: ["serves 11,400 residents"]
+    key_points: ["It serves 11,400 residents."]
+  - id: f3
+    type: fact
+    question: What was the average household water bill in 2025?
+    evidence: ["412 euros a year"]
+    key_points: ["The average household bill was 412 euros a year.", "It rose by 4.5 percent."]
+  - id: f4
+    type: fact
+    question: How many hidden leaks did the RiverSense pressure sensors locate?
+    evidence: ["located 46 hidden leaks"]
+    key_points: ["The pressure sensors located 46 hidden leaks."]
+  - id: f5
+    type: fact
+    question: How much drinking water did the desalination pilot produce each day?
+    evidence: ["400 cubic metres of drinking water a day"]
+    key_points: ["About 400 cubic metres a day on average.", "About 8 percent of summer demand."]
+  - id: f6
+    type: fact
+    question: How many tests did the laboratory carry out in 2025?
+    evidence: ["18,640 tests in 2025"]
+    key_points: ["The laboratory carried out 18,640 tests."]
+  - id: f7
+    type: fact
+    question: What interest rate does the community bond pay?
+    evidence: ["interest rate of 3 percent over ten years"]
+    key_points: ["3 percent over ten years."]
+  - id: f8
+    type: fact
+    question: When was the Eastmere intake closed during the salt event?
+    evidence: ["From 15 to 22 July the Eastmere intake was closed"]
+    key_points: ["From 15 to 22 July 2025."]
+
+  # ---- multi_hop --------------------------------------------------------------
+  - id: m1
+    type: multi_hop
+    question: Who founded the organisation that funded the RiverSense sensor network?
+    evidence: ["grant of 380,000 euros from the Brightwater Foundation", "founded in 2009 by Tomas Reyes"]
+    key_points:
+      - "RiverSense was funded by the Brightwater Foundation."
+      - "The foundation was founded by Tomas Reyes and his late wife Marguerite Reyes."
+  - id: m2
+    type: multi_hop
+    question: Which college assembled the RiverSense sensors, and what else does it do with the cooperative?
+    evidence: ["assembled by students of the Eastmere Technical College", "apprenticeship scheme with the Eastmere Technical College"]
+    key_points:
+      - "Eastmere Technical College students assembled the sensors."
+      - "The college runs an apprenticeship scheme with the cooperative."
+      - "It also ran the customer survey."
+  - id: m3
+    type: multi_hop
+    question: Which person links the Marsh Edge restoration to the laboratory's nitrate programme?
+    evidence: ["led by Professor Samuel Adeyemi", "joint programme with Professor Samuel Adeyemi's team"]
+    key_points:
+      - "Professor Samuel Adeyemi of Northgate University."
+      - "His ecologists designed the sea wall breach and monitor the marsh."
+      - "His team measures nitrate in the marsh channels with the laboratory."
+  - id: m4
+    type: multi_hop
+    question: Why did Tomas Reyes leave the room during some board discussions, and what changed afterwards?
+    evidence: ["Tomas Reyes left the room whenever the board discussed the grant", "adopted a new conflict of interest policy"]
+    key_points:
+      - "He co-founded the Brightwater Foundation, which gave the RiverSense grant."
+      - "The vice chair, Ingrid Solberg, took the decision."
+      - "The board adopted a conflict of interest policy with a register of interests."
+  - id: m5
+    type: multi_hop
+    question: How did the RiverSense network help the operations team during the July salt event?
+    evidence: ["automatic alert reached the control room on 2 July", "fill the upland reservoir to 96 percent"]
+    key_points:
+      - "Conductivity sensors raised an alert twelve days before the spring tide."
+      - "Kofi Mensah's team filled the upland reservoir and started the desalination pilot early."
+      - "Customers noticed no change while the intake was closed."
+  - id: m6
+    type: multi_hop
+    question: What connects the old ferry terminal at Pike's Landing to the cooperative's energy use?
+    evidence: ["250-kilowatt solar array on the roof of the old ferry terminal", "new 250-kilowatt array at Pike's Landing"]
+    key_points:
+      - "A 250-kilowatt solar array on the terminal roof powers the desalination pilot."
+      - "It raised the share of the cooperative's own solar electricity to 21 percent."
+  - id: m7
+    type: multi_hop
+    question: Who paid for the Marsh Edge restoration, and which of those funders also paid for another project?
+    evidence: ["Half was paid by the national Nature Recovery Fund", "the remainder by the Brightwater Foundation", "grant of 380,000 euros from the Brightwater Foundation"]
+    key_points:
+      - "Half from the Nature Recovery Fund, a quarter from the cooperative, the rest from the Brightwater Foundation."
+      - "The Brightwater Foundation also funded RiverSense."
+  - id: m8
+    type: multi_hop
+    question: How is Northgate University involved in the cooperative's work?
+    evidence: ["Ecologists from Northgate University", "Northgate University's monitoring found slightly raised salinity", "joined from Northgate University's chemistry department", "until Northgate University has measured it"]
+    key_points:
+      - "Its ecologists designed and monitor the Marsh Edge restoration."
+      - "It monitors the brine from the desalination pilot."
+      - "The laboratory head, Dr. Mateo Silva, came from its chemistry department."
+      - "It will measure the marsh's carbon storage."
+
+  # ---- theme ------------------------------------------------------------------
+  - id: t1
+    type: theme
+    question: What are the main risks the cooperative faces?
+    evidence: ["The board sees four main risks", "third dry year in a row", "Four of seven vacancies for treatment operators", "a quarter of the pipe network was laid before 1970"]
+    key_points:
+      - "Drought and climate change."
+      - "Saltwater intrusion into the river."
+      - "Ageing infrastructure."
+      - "A shortage of skilled staff."
+  - id: t2
+    type: theme
+    question: How did the drought shape the cooperative's year?
+    evidence: ["31 percent below the long-term average", "restrict garden watering", "Overtime rose by 30 percent", "low river flows concentrated algae", "On 16 July it was less than one kilometre away"]
+    key_points:
+      - "Watering restrictions for the first time since 2003."
+      - "The July salt event closed the Eastmere intake."
+      - "Algae in the upland reservoir required extra testing and treatment."
+      - "Staff overtime and energy use rose."
+  - id: t3
+    type: theme
+    question: How does the cooperative involve its members in decisions?
+    evidence: ["each of which holds one vote", "1,412 households voted", "opened its board meetings to members as observers", "held eleven village meetings"]
+    key_points:
+      - "Each member household has one vote at the AGM."
+      - "Record turnout approved the restrictions and tariff."
+      - "Village meetings every quarter."
+      - "Board meetings are open to observers and minutes are published."
+  - id: t4
+    type: theme
+    question: Summarise how the cooperative works with partners.
+    evidence: ["partnership between the cooperative, the Wren Valley Farmers' Association and Northgate University", "grant of 380,000 euros from the Brightwater Foundation", "built by Coastline Engineering", "together with Fenwick Civil", "neighbouring Fenby Water Company"]
+    key_points:
+      - "Marsh Edge with the Farmers' Association and Northgate University."
+      - "Funding from the Brightwater Foundation and the Nature Recovery Fund."
+      - "Contractors Coastline Engineering and Fenwick Civil."
+      - "Talks with Fenby Water Company about an interconnector."
+  - id: t5
+    type: theme
+    question: What does the report say about nature and the environment?
+    evidence: ["leave the valley's rivers and marshes healthier", "avocets bred on the new mudflats", "slightly raised salinity within 50 metres of the outfall", "net zero operational emissions by 2035"]
+    key_points:
+      - "The mission includes healthier rivers and marshes."
+      - "Marsh Edge brought back plants and birds and filters nitrate."
+      - "Desalination brine slightly raises local salinity."
+      - "A net zero target for 2035."
+  - id: t6
+    type: theme
+    question: How is the cooperative using data and technology?
+    evidence: ["published on an open data portal", "located 46 hidden leaks", "automatic alert reached the control room", "used RiverSense data in their science lessons"]
+    key_points:
+      - "RiverSense sensors with open data."
+      - "Finding leaks with pressure sensors."
+      - "Early warning of saltwater intrusion."
+      - "Data used in schools."
+  - id: t7
+    type: theme
+    question: How does the cooperative keep water affordable?
+    evidence: ["below the regional average of 486 euros", "A social tariff introduced in 2024 now supports 612 households", "cross-subsidy of 9 euros a year"]
+    key_points:
+      - "Bills below the regional average."
+      - "A social tariff for 612 low-income households."
+      - "Funded by a small cross-subsidy that members approved."
+  - id: t8
+    type: theme
+    question: What were the cooperative's main achievements in 2025?
+    evidence: ["met every drinking water quality standard", "Leakage fell from 17.2 percent to 14.8 percent", "avocets bred on the new mudflats", "praised the response", "oversubscribed within three weeks"]
+    key_points:
+      - "All water quality standards met despite the drought."
+      - "Lower leakage."
+      - "Marsh Edge restoration progress."
+      - "The salt event handled without supply interruption."
+      - "A successful community bond."

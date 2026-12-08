@@ -1,7 +1,27 @@
 """Build the configured providers from settings."""
 
 from app.config import Settings
-from app.providers.base import ChatModel, Reranker
+from app.providers.base import ChatModel, Embedder, Reranker
+
+
+def build_embedder(settings: Settings) -> Embedder:
+    if settings.embed_provider == "fastembed":
+        from app.providers.fastembed_embedder import FastEmbedEmbedder
+
+        return FastEmbedEmbedder(
+            settings.fastembed_embed_model,
+            settings.embedding_dimensions,
+            cache_dir=settings.model_cache_dir,
+            batch_size=settings.embed_batch_size,
+        )
+    from app.providers.ollama import OllamaEmbedder
+
+    return OllamaEmbedder(
+        settings.ollama_base_url,
+        settings.ollama_embed_model,
+        settings.embedding_dimensions,
+        batch_size=settings.embed_batch_size,
+    )
 
 
 def build_chat_model(settings: Settings) -> ChatModel:

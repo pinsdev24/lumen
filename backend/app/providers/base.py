@@ -38,6 +38,10 @@ def parse_json_reply(text: str) -> dict[str, Any]:
     return value
 
 
+class EmbeddingError(RuntimeError):
+    """An embedding provider is unreachable, misconfigured or returned bad vectors."""
+
+
 @runtime_checkable
 class Embedder(Protocol):
     dimensions: int

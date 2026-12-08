@@ -1,0 +1,10 @@
+# Minimum retrieval quality for the CI eval gate (make eval-gate). Vector search only:
+# it needs no chat model. Embeddings: nomic-embed-text v1.5 (quantised) via fastembed,
+# no reranker, structure-aware chunks. Set a little below the measured baseline, so a
+# change that makes retrieval worse fails CI. Raise them when retrieval improves.
+vector:
+  fact:
+    recall@3: 0.75
+    mrr: 0.6
+  all:
+    recall@6: 0.6

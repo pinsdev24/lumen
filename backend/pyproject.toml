@@ -13,10 +13,14 @@ dependencies = [
     "httpx>=0.29.0",
     "neo4j>=6.4.1",
     "networkx>=3.7",
+    "opentelemetry-api>=1.46.1",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.1",
+    "opentelemetry-sdk>=1.46.1",
     "pdfplumber>=0.11.11",
     "pgvector>=0.5.1",
     "pydantic-settings>=2.16.4",
     "python-multipart>=0.0.34",
+    "pyyaml>=6.0",
     "redis>=5.3.1",
     "sqlalchemy[asyncio]>=2.1.10",
     "strawberry-graphql[fastapi]>=0.345.3",
@@ -31,6 +35,7 @@ dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261206",
 ]
 
 [tool.ruff]
