@@ -85,7 +85,7 @@ jobs:
       RERANKER_MODEL: ""
       GRAPH_ENABLED: "false"
       MODEL_CACHE_DIR: ${{ github.workspace }}/.models
-      STORAGE_DIR: ${{ runner.temp }}/uploads
+      STORAGE_DIR: /tmp/lumen-uploads
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
