@@ -36,11 +36,14 @@ class FakeQueue:
 class FakeReranker:
     """Scores a passage by how many of the query's words it contains."""
 
-    def __init__(self) -> None:
+    def __init__(self, error: Exception | None = None) -> None:
         self.calls: list[tuple[str, int]] = []
+        self.error = error
 
     async def rerank(self, query: str, passages: Sequence[str]) -> list[float]:
         self.calls.append((query, len(passages)))
+        if self.error is not None:
+            raise self.error
         words = {w.strip("?.,").lower() for w in query.split()}
         return [float(sum(w.strip(".,").lower() in words for w in p.split())) for p in passages]
 

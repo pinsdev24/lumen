@@ -15,8 +15,10 @@ x-backend: &backend
     NEO4J_PASSWORD: ${NEO4J_PASSWORD:-lumen-dev-password}
     OLLAMA_BASE_URL: http://ollama:11434
     STORAGE_DIR: /data/uploads
+    MODEL_CACHE_DIR: /data/models
   volumes:
     - uploads:/data/uploads
+    - models:/data/models
 
 services:
   postgres:
@@ -126,7 +128,8 @@ services:
       ollama: { condition: service_healthy }
     restart: "no"
 
-  # Trace viewer for OpenTelemetry, wired up in M2. Start with `make up-observability`.
+  # Trace viewer for OpenTelemetry (tracing lands with the evals in M4; per-question
+  # timings are already recorded and shown in the UI). Start with `make up-observability`.
   jaeger:
     image: jaegertracing/all-in-one:latest
     profiles: [observability]
@@ -134,6 +137,7 @@ services:
 
 volumes:
   uploads:
+  models:
   postgres-data:
   neo4j-data:
   ollama-data:

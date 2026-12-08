@@ -1,5 +1,6 @@
 """arq worker. Start with: arq app.workers.settings.WorkerSettings"""
 
+import asyncio
 import uuid
 from pathlib import Path
 from typing import Any, ClassVar
@@ -14,6 +15,7 @@ from app.generation.answer import answer_question as run_answer
 from app.pipeline.stages import HANDLERS
 from app.providers.factory import build_chat_model, build_reranker
 from app.providers.ollama import OllamaEmbedder
+from app.retrieval.rerank import FastEmbedReranker
 from app.services.documents import mark_run_finished, mark_run_started
 from app.workers.pipeline import PipelineDeps, StageContext, execute_pipeline
 
@@ -31,6 +33,9 @@ async def startup(ctx: dict[str, Any]) -> None:
     )
     ctx["chat"] = build_chat_model(settings)
     ctx["reranker"] = build_reranker(settings)
+    if isinstance(ctx["reranker"], FastEmbedReranker):
+        # Download or load the model in the background while the worker takes jobs.
+        ctx["reranker_warm_up"] = asyncio.create_task(ctx["reranker"].warm_up())
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:

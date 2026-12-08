@@ -1,6 +1,8 @@
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from app.api.graphql.schema import schema
 from app.pipeline.events import PIPELINE_ORDER
@@ -38,3 +40,20 @@ def test_committed_schema_matches_code() -> None:
     assert SCHEMA_FILE.read_text() == schema.as_str() + "\n", (
         "schema.graphql is out of date: run `make schema`"
     )
+
+
+def test_websocket_accepts_the_web_app_origin_and_rejects_others(client: TestClient) -> None:
+    allowed = {"origin": "http://localhost:3000"}
+    with client.websocket_connect(
+        "/graphql", subprotocols=["graphql-transport-ws"], headers=allowed
+    ) as ws:
+        ws.send_json({"type": "connection_init"})
+        assert ws.receive_json()["type"] == "connection_ack"
+
+    with pytest.raises(WebSocketDisconnect):  # noqa: SIM117
+        with client.websocket_connect(
+            "/graphql",
+            subprotocols=["graphql-transport-ws"],
+            headers={"origin": "https://evil.example"},
+        ) as ws:
+            ws.receive_json()

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { use, useCallback, useState } from "react";
 import { useMutation, useQuery } from "urql";
 import { graphql } from "@/graphql/generated";
+import { AskPanel } from "@/features/ask/AskPanel";
 import { ChunkExplorer } from "@/features/chunks/ChunkExplorer";
 import { PipelineView } from "@/features/pipeline-view/PipelineView";
 import { StatusBadge } from "./StatusBadge";
@@ -33,6 +34,14 @@ const Reprocess = graphql(`
   }
 `);
 
+type Tab = "ask" | "pipeline" | "chunks";
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "ask", label: "Ask" },
+  { id: "pipeline", label: "Pipeline" },
+  { id: "chunks", label: "Chunks" },
+];
+
 export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
@@ -53,6 +62,20 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
 
   const run = doc.runs.find((r) => r.id === search.get("run")) ?? doc.runs[0];
   const live = run ? run.status === "QUEUED" || run.status === "RUNNING" : false;
+  const ready = doc.status === "READY";
+  const requested = search.get("tab") as Tab | null;
+  const tab: Tab =
+    requested && TABS.some((t) => t.id === requested) && (requested !== "ask" || ready)
+      ? requested
+      : ready
+        ? "ask"
+        : "pipeline";
+
+  function showTab(next: Tab) {
+    const params = new URLSearchParams(search);
+    params.set("tab", next);
+    router.replace(`/documents/${id}?${params}`, { scroll: false });
+  }
 
   async function onReprocess() {
     const result = await reprocess({ id });
@@ -63,7 +86,7 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
   }
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-6">
       <header className="space-y-2">
         <Link href="/" className="text-sm text-muted hover:text-foreground">
           ← All documents
@@ -82,18 +105,34 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
           </button>
         </div>
       </header>
-      {run && (
+      <nav className="flex gap-1 border-b border-border" aria-label="Document views">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => showTab(t.id)}
+            disabled={t.id === "ask" && !ready}
+            title={t.id === "ask" && !ready ? "Available once the pipeline has finished" : undefined}
+            className={`-mb-px border-b-2 px-4 py-2 text-sm disabled:opacity-40 ${
+              tab === t.id
+                ? "border-foreground font-medium"
+                : "border-transparent text-muted hover:text-foreground"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+      {tab === "ask" && <AskPanel documentId={doc.id} />}
+      {tab === "pipeline" && run && (
         <section className="space-y-4">
-          <h2 className="font-semibold">
-            Pipeline{" "}
-            <span className="text-sm font-normal text-muted">
-              {live ? "streaming live" : "replayed from recorded events"}
-            </span>
-          </h2>
+          <p className="text-sm text-muted">
+            {live ? "Streaming live from the worker." : "Replayed from the recorded events of this run."}
+          </p>
           <PipelineView key={run.id} runId={run.id} live={live} onFinished={onFinished} />
         </section>
       )}
-      <ChunkExplorer key={refreshKey} documentId={doc.id} />
+      {tab === "chunks" && <ChunkExplorer key={refreshKey} documentId={doc.id} />}
     </div>
   );
 }

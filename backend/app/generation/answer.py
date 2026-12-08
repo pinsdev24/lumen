@@ -93,6 +93,7 @@ async def answer_question(deps: AnswerDeps, question_id: uuid.UUID) -> bool:
             "candidates": [c.as_dict() for c in result.candidates],
             "selected": [str(c.chunk_id) for c in passages],
             "reranker": result.reranker,
+            "reranker_error": result.reranker_error,
             "params": {
                 "strategy": strategy.value,
                 "candidates_per_retriever": deps.candidates_per_retriever,

@@ -39,18 +39,41 @@ Stream for the run ([ADR 0003](adr/0003-event-streams-per-run.md)) and to the
 `stage_events` table. The browser follows a live run over the `runEvents` subscription
 and replays a finished one from `run.events`; both fold events through the same reducer.
 
-## Questions (from M2)
+## Questions
 
-The router classifies each question and picks:
+`askQuestion` stores the question and queues an `answer_question` job. The worker
+publishes the question's events to its own Redis Stream, which the browser follows over
+the `questionEvents` subscription.
+
+```
+question ─▶ embed ─┬─▶ dense: pgvector cosine (HNSW)      ─┐
+                   └─▶ keyword: ts_rank_cd over tsvector  ─┴─▶ RRF (k = 60) ─▶ cross-encoder rerank
+                                                                                   │ top k
+                   answer with [n] citations ◀── LLM (streamed) ◀── numbered passages
+                          │
+                          └─▶ citation check: each [n] maps to a passage, others are flagged
+```
+
+| Event | Carries |
+| --- | --- |
+| `STATUS` | the step that started (searching, writing) |
+| `RETRIEVAL` | every candidate with its dense, keyword, fused and rerank scores |
+| `TOKEN` | a piece of the answer (batched every 50 ms) |
+| `ANSWERED` / `FAILED` | final answer, checked citations, timings, token usage, or the error |
+
+On `RETRIEVAL`, `ANSWERED` and `FAILED` the event's `question` field resolves the stored
+question, so the browser receives typed candidates without a second request. Clicking a
+citation opens its page in the PDF viewer (pdf.js) with the chunk's boxes highlighted.
+Reasoning: [ADR 0007](adr/0007-hybrid-retrieval-and-cited-answers.md).
+
+From M3 a router will pick per question between this path and GraphRAG:
 
 | Question shape | Strategy |
 | --- | --- |
-| A specific fact or passage | Vector: dense + keyword, RRF fusion, cross-encoder rerank |
+| A specific fact or passage | Vector (above) |
 | Connections between named things (multi-hop) | Graph local: entities, neighbourhood, source chunks |
 | Themes across the whole document | Graph global: map-reduce over community summaries |
 | Unclear or mixed | Both, fused before generation |
-
-Every answer cites chunks, and every candidate's scores are recorded for the inspector.
 
 ## Decisions
 

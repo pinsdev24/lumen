@@ -123,6 +123,29 @@ async def test_retrieve_records_every_score_and_selects_the_reranked_head(
     assert {"embed_query", "dense", "keyword", "fusion", "rerank"} <= set(result.timings_ms)
 
 
+async def test_a_failing_reranker_falls_back_to_the_fused_order(
+    db: Sessions,  # noqa: F811
+    document: Document,
+    embedder: FakeEmbedder,
+) -> None:
+    reranker = FakeReranker(error=ValueError("Could not load model"))
+    async with db() as session, session.begin():
+        result = await retrieve(
+            session,
+            embedder,
+            reranker,
+            document_id=document.id,
+            question="Which graph database stores the entities?",
+            top_k=2,
+            reranker_name="fake",
+        )
+
+    assert result.reranker is None
+    assert result.reranker_error == "ValueError: Could not load model"
+    assert [c.fused_rank for c in result.selected] == [1, 2]
+    assert all(c.rerank_score is None for c in result.candidates)
+
+
 async def ask_and_answer(
     db: Sessions,  # noqa: F811
     redis: Redis,

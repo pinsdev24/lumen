@@ -100,6 +100,9 @@ class QuestionType:
         description="Every fused candidate, in fused order."
     )
     reranker: str | None
+    reranker_error: str | None = strawberry.field(
+        description="Why reranking was skipped, when the reranker failed."
+    )
     retrieval_params: JSON
     timings: list[Timing]
     usage: TokenUsage | None
@@ -134,6 +137,7 @@ class QuestionType:
                 for c in retrieval.get("candidates") or []
             ],
             reranker=retrieval.get("reranker"),
+            reranker_error=retrieval.get("reranker_error"),
             retrieval_params=JSON(retrieval.get("params") or {}),
             timings=[Timing(step=s, ms=float(timings[s])) for s in steps],
             usage=TokenUsage(**q.usage) if q.usage else None,

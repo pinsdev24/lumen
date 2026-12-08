@@ -12,6 +12,7 @@ fused head. Every candidate keeps the score and rank it had at each step, so the
 show why a passage was (or was not) used.
 """
 
+import logging
 import time
 import uuid
 from collections.abc import Sequence
@@ -24,6 +25,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Chunk, ChunkStrategy
 from app.providers.base import Embedder, Reranker
 from app.retrieval.fusion import reciprocal_rank_fusion
+
+logger = logging.getLogger(__name__)
 
 # OR the question's lexemes instead of AND-ing them (plainto_tsquery's default): a
 # natural-language question rarely has every word in one passage, and ts_rank_cd
@@ -78,6 +81,7 @@ class RetrievalResult:
     candidates: list[Candidate]
     timings_ms: dict[str, float] = field(default_factory=dict)
     reranker: str | None = None
+    reranker_error: str | None = None
 
     @property
     def selected(self) -> list[Candidate]:
@@ -194,10 +198,19 @@ async def retrieve(
 
     ordered = list(candidates.values())
     head = ordered[:rerank_top]
+    reranker_error: str | None = None
+    scores: list[float] | None = None
     if reranker is not None and head:
         start = time.perf_counter()
-        scores = await reranker.rerank(question, [c.text for c in head])
+        try:
+            scores = await reranker.rerank(question, [c.text for c in head])
+        except Exception as exc:
+            # The reranker refines an order that is already usable: if its model cannot
+            # be loaded (offline first run, missing cache), answer from the fused order.
+            logger.warning("reranker failed, using fused order: %s", exc)
+            reranker_error = f"{type(exc).__name__}: {exc}"
         timings["rerank"] = _ms(start)
+    if scores is not None:
         for candidate, score in zip(head, scores, strict=True):
             candidate.rerank_score = round(score, 6)
         for rank, candidate in enumerate(
@@ -211,5 +224,6 @@ async def retrieve(
     return RetrievalResult(
         candidates=ordered,
         timings_ms=timings,
-        reranker=reranker_name if reranker is not None else None,
+        reranker=reranker_name if scores is not None else None,
+        reranker_error=reranker_error,
     )
