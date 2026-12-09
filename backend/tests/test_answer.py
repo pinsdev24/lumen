@@ -153,10 +153,18 @@ async def ask_and_answer(
     chat: FakeChat,
     document: Document,
     question: str,
+    reasoning: bool = False,
 ) -> tuple[Question, list[QuestionEvent]]:
     queue = FakeQueue()
     async with db() as session:
-        row = await ask(session, queue, Settings(environment="test"), document.id, question)  # type: ignore[arg-type]
+        row = await ask(
+            session,
+            queue,  # type: ignore[arg-type]
+            Settings(environment="test"),
+            document.id,
+            question,
+            reasoning=reasoning,
+        )
     assert queue.jobs == [("answer_question", (str(row.id),))]
 
     deps = AnswerDeps(
@@ -212,6 +220,31 @@ async def test_answer_streams_tokens_and_stores_checked_citations(
     system, [message] = chat.prompts[0]
     assert "only the numbered passages" in system
     assert message.content.startswith("Passages:\n\n[1] (page 2, section: Overview)\nNeo4j")
+
+
+@pytest.mark.parametrize(
+    ("asked", "capable", "requested"),
+    [(True, True, True), (True, False, False), (False, True, False)],
+)
+async def test_the_model_thinks_only_when_asked_and_able(
+    db: Sessions,  # noqa: F811
+    redis: Redis,
+    document: Document,
+    embedder: FakeEmbedder,
+    asked: bool,
+    capable: bool,
+    requested: bool,
+) -> None:
+    chat = FakeChat("<think>Passage [2] looks off.</think>Neo4j [1].")
+    chat.can_reason = capable
+
+    stored, _ = await ask_and_answer(
+        db, redis, embedder, chat, document, "Which graph database?", reasoning=asked
+    )
+
+    assert stored.reasoning is asked
+    assert chat.reasoning_requests == [requested]
+    assert [c["n"] for c in stored.citations] == [1]
 
 
 async def test_a_question_with_no_match_is_answered_without_the_model(

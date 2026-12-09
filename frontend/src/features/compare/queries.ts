@@ -6,8 +6,15 @@ export const CompareQuestion = graphql(`
     $question: String!
     $modes: [AnswerMode!]!
     $strategy: ChunkStrategy!
+    $reasoning: Boolean!
   ) {
-    compareQuestion(documentId: $documentId, question: $question, modes: $modes, strategy: $strategy) {
+    compareQuestion(
+      documentId: $documentId
+      question: $question
+      modes: $modes
+      strategy: $strategy
+      reasoning: $reasoning
+    ) {
       id
       questions {
         id

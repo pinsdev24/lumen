@@ -244,6 +244,9 @@ class QuestionType:
         description="The mode used; AUTO until the router has chosen."
     )
     route: Route | None
+    reasoning: bool = strawberry.field(
+        description="Whether the reader asked the model to think before answering."
+    )
     comparison_id: strawberry.ID | None = strawberry.field(
         description="Shared by the questions of one comparison."
     )
@@ -286,6 +289,7 @@ class QuestionType:
             strategy=q.strategy,
             mode=q.mode,
             route=Route.from_dict(q.route or {}),
+            reasoning=q.reasoning,
             comparison_id=strawberry.ID(str(q.comparison_id)) if q.comparison_id else None,
             status=q.status,
             answer=q.answer,

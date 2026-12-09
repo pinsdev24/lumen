@@ -3,7 +3,13 @@ import json
 import httpx
 import pytest
 
-from app.providers.ollama import EmbeddingError, OllamaEmbedder
+from app.providers.base import ChatMessage
+from app.providers.ollama import (
+    EmbeddingError,
+    OllamaChat,
+    OllamaEmbedder,
+    ollama_supports_thinking,
+)
 
 
 def embedder(handler: httpx.MockTransport, dimensions: int = 3) -> OllamaEmbedder:
@@ -44,3 +50,57 @@ async def test_explains_an_unreachable_server() -> None:
 
     with pytest.raises(EmbeddingError, match="unreachable"):
         await embedder(httpx.MockTransport(refuse)).embed(["a"])
+
+
+def ndjson(*chunks: dict[str, object]) -> httpx.Response:
+    return httpx.Response(200, text="\n".join(json.dumps(c) for c in chunks))
+
+
+async def test_streams_thinking_inside_think_tags_when_asked() -> None:
+    sent: list[dict[str, object]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return ndjson(
+            {"message": {"thinking": "Passage [1] "}},
+            {"message": {"thinking": "has it."}},
+            {"message": {"content": "3 percent [1]."}},
+            {"done": True, "prompt_eval_count": 10, "eval_count": 5},
+        )
+
+    chat = OllamaChat("http://ollama", "qwen3:8b", transport=httpx.MockTransport(handle))
+    pieces = [
+        p async for p in chat.stream("s", [ChatMessage("user", "q")], max_tokens=50, reasoning=True)
+    ]
+
+    text = "".join(p for p in pieces if isinstance(p, str))
+    assert text == "<think>Passage [1] has it.</think>\n\n3 percent [1]."
+    assert sent[0]["think"] is True
+
+
+async def test_does_not_ask_for_thinking_by_default() -> None:
+    sent: list[dict[str, object]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return ndjson({"message": {"content": "ok"}}, {"done": True})
+
+    chat = OllamaChat("http://ollama", "qwen3:8b", transport=httpx.MockTransport(handle))
+    _ = [p async for p in chat.stream("s", [ChatMessage("user", "q")], max_tokens=50)]
+    assert sent[0]["think"] is False
+
+
+async def test_reads_thinking_support_from_model_capabilities() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        model = json.loads(request.content)["model"]
+        caps = ["completion", "thinking"] if model == "qwen3:8b" else ["completion"]
+        return httpx.Response(200, json={"capabilities": caps})
+
+    transport = httpx.MockTransport(handle)
+    assert await ollama_supports_thinking("http://caps", "qwen3:8b", transport=transport)
+    assert not await ollama_supports_thinking("http://caps", "llama3.2", transport=transport)
+
+
+async def test_an_unknown_model_cannot_think() -> None:
+    transport = httpx.MockTransport(lambda r: httpx.Response(404, json={"error": "not found"}))
+    assert not await ollama_supports_thinking("http://missing", "nope", transport=transport)

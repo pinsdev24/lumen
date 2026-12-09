@@ -9,6 +9,7 @@ import { cx } from "@/components/ui/cx";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { ArrowUp, ArrowUpRight } from "@/components/ui/icons";
 import { Kbd } from "@/components/ui/Kbd";
+import { ReasoningToggle } from "@/components/ui/ReasoningToggle";
 import { SectionHeader, SkeletonLines } from "@/components/ui/Section";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { API_BASE } from "@/lib/api";
@@ -16,7 +17,7 @@ import { PdfViewer, type Highlight } from "@/features/pdf/PdfViewer";
 import { Answer } from "./Answer";
 import { AnswerPath } from "./AnswerPath";
 import { MODE_LABEL, MODES } from "./modes";
-import { AskQuestion, QuestionHistory } from "./queries";
+import { AskQuestion, ChatModelQuery, QuestionHistory } from "./queries";
 import { RetrievalInspector, Timings } from "./RetrievalInspector";
 import { RouteCard } from "./RouteCard";
 import { isActive, passageByNumber, type Candidate } from "./state";
@@ -41,6 +42,9 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
   const [text, setText] = useState("");
   const [strategy, setStrategy] = useState<ChunkStrategy>("STRUCTURE");
   const [mode, setMode] = useState<AnswerMode>("AUTO");
+  const [reasoning, setReasoning] = useState(false);
+  const [{ data: chat }] = useQuery({ query: ChatModelQuery });
+  const canReason = chat?.chatModel.reasoning ?? false;
   const [askError, setAskError] = useState<string | null>(null);
   const [{ fetching: asking }, ask] = useMutation(AskQuestion);
   const [{ data: history }, refetchHistory] = useQuery({
@@ -50,9 +54,7 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
   const state = useQuestion(questionId);
 
   // The passage shown in the PDF: the one the reader picked, else the first cited one.
-  const [picked, setPicked] = useState<{ questionId: string | null; candidate: Candidate } | null>(
-    null,
-  );
+  const [picked, setPicked] = useState<{ questionId: string | null; candidate: Candidate } | null>(null);
   const [pageOverride, setPageOverride] = useState<{ key: string; page: number } | null>(null);
   const firstCited = state?.question?.citations[0]
     ? passageByNumber(state.question).get(state.question.citations[0].n)
@@ -61,8 +63,7 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
     (picked && picked.questionId === questionId ? picked.candidate : undefined) ??
     (state?.status === "ANSWERED" ? firstCited : undefined);
   const activeKey = `${questionId}:${active?.chunkId ?? ""}`;
-  const page =
-    pageOverride && pageOverride.key === activeKey ? pageOverride.page : (active?.pageStart ?? 1);
+  const page = pageOverride && pageOverride.key === activeKey ? pageOverride.page : (active?.pageStart ?? 1);
   const highlights = (active?.bboxes ?? []) as unknown as Highlight[];
 
   function select(candidate: Candidate) {
@@ -81,7 +82,7 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
     event?.preventDefault();
     if (!question.trim()) return;
     setAskError(null);
-    const result = await ask({ documentId, question, strategy, mode });
+    const result = await ask({ documentId, question, strategy, mode, reasoning: canReason && reasoning });
     if (result.error) {
       setAskError(result.error.graphQLErrors[0]?.message ?? result.error.message);
       return;
@@ -111,45 +112,50 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
               aria-label="Question"
               className="w-full bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-6 outline-none placeholder:text-faint focus-visible:outline-none"
             />
-            <div className="flex flex-wrap items-center gap-2 px-2.5 pt-3 pb-2.5">
-              <SegmentedControl
-                size="sm"
-                label="Answer mode"
-                value={mode}
-                onChange={setMode}
-                segments={MODES.map((m) => {
-                  const disabled = m.graph && !graphReady;
-                  return {
-                    value: m.value,
-                    label: m.label,
-                    disabled,
-                    title: disabled ? "Available once the knowledge graph is built" : m.hint,
-                  };
-                })}
-              />
-              <div
-                className={cx(
-                  "transition-opacity duration-200",
-                  usesChunks ? "opacity-100" : "pointer-events-none opacity-0",
-                )}
-                aria-hidden={!usesChunks}
-              >
+            <div className="flex items-end gap-2 px-2.5 pt-3 pb-2.5">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                 <SegmentedControl
                   size="sm"
-                  label="Chunks"
-                  value={strategy}
-                  onChange={setStrategy}
-                  segments={STRATEGIES.map((s) => ({ value: s.value, label: s.label, title: s.title }))}
+                  label="Answer mode"
+                  value={mode}
+                  onChange={setMode}
+                  segments={MODES.map((m) => {
+                    const disabled = m.graph && !graphReady;
+                    return {
+                      value: m.value,
+                      label: m.label,
+                      disabled,
+                      title: disabled ? "Available once the knowledge graph is built" : m.hint,
+                    };
+                  })}
                 />
+                <div
+                  className={cx(
+                    "transition-opacity duration-200",
+                    usesChunks ? "opacity-100" : "pointer-events-none opacity-0",
+                  )}
+                  aria-hidden={!usesChunks}
+                >
+                  <SegmentedControl
+                    size="sm"
+                    label="Chunks"
+                    value={strategy}
+                    onChange={setStrategy}
+                    segments={STRATEGIES.map((s) => ({ value: s.value, label: s.label, title: s.title }))}
+                  />
+                </div>
+                {canReason && (
+                  <ReasoningToggle on={reasoning} onChange={setReasoning} model={chat?.chatModel.model} />
+                )}
               </div>
-              <span className="ml-auto hidden items-center gap-1 text-[11px] text-faint sm:flex">
+              <span className="hidden h-7 shrink-0 items-center gap-1 text-[11px] text-faint 2xl:flex">
                 <Kbd>↵</Kbd> to ask
               </span>
               <button
                 type="submit"
                 disabled={asking || !text.trim()}
                 aria-label="Ask"
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-foreground text-background transition-[transform,opacity] duration-150 active:scale-90 disabled:opacity-25"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-[transform,opacity] duration-150 active:scale-90 disabled:opacity-25"
               >
                 {asking ? (
                   <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
@@ -182,7 +188,10 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
         )}
 
         {state && (
-          <article key={questionId} className="animate-enter space-y-5 rounded-2xl bg-surface p-6 shadow-card">
+          <article
+            key={questionId}
+            className="animate-enter space-y-5 rounded-2xl bg-surface p-6 shadow-card"
+          >
             <header className="space-y-1.5">
               <h2 className="text-[17px] leading-snug font-semibold tracking-[-0.015em]">
                 {state.question?.text ?? previous.find((q) => q.id === questionId)?.text}
@@ -219,8 +228,8 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
             {state.error && <p className="text-[13px] text-danger">{state.error}</p>}
             {state.question && state.question.invalidCitations.length > 0 && (
               <p className="text-xs text-danger">
-                The model cited passage {state.question.invalidCitations.join(", ")}, which it was not
-                given. Those markers are struck through.
+                The model cited passage {state.question.invalidCitations.join(", ")}, which it was not given.
+                Those markers are struck through.
               </p>
             )}
             {state.question?.answerPath && (
@@ -256,13 +265,17 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
                     onClick={() => open(q.id)}
                     className={cx(
                       "flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors",
-                      q.id === questionId ? "bg-subtle text-foreground" : "text-muted hover:bg-subtle/70 hover:text-foreground",
+                      q.id === questionId
+                        ? "bg-subtle text-foreground"
+                        : "text-muted hover:bg-subtle/70 hover:text-foreground",
                     )}
                   >
                     <span className="min-w-0 flex-1 truncate">{q.text}</span>
                     {q.status === "FAILED" && <span className="text-xs text-danger">Failed</span>}
                     <span className="shrink-0 text-xs text-faint">
-                      {q.route?.requested === "AUTO" && q.mode !== "AUTO" ? `Auto → ${MODE_LABEL[q.mode]}` : MODE_LABEL[q.mode]}
+                      {q.route?.requested === "AUTO" && q.mode !== "AUTO"
+                        ? `Auto → ${MODE_LABEL[q.mode]}`
+                        : MODE_LABEL[q.mode]}
                       {q.comparisonId ? " · compared" : ""}
                     </span>
                   </button>

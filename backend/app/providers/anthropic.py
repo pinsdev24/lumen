@@ -23,8 +23,17 @@ class AnthropicChat:
         self.model = model
         self._client = client or anthropic.AsyncAnthropic(api_key=api_key)
 
+    async def supports_reasoning(self) -> bool:
+        # Not wired for this provider yet: Lumen asks it for plain answers.
+        return False
+
     async def stream(
-        self, system: str, messages: Sequence[ChatMessage], *, max_tokens: int
+        self,
+        system: str,
+        messages: Sequence[ChatMessage],
+        *,
+        max_tokens: int,
+        reasoning: bool = False,
     ) -> AsyncIterator[str | Usage]:
         try:
             async with self._client.beta.messages.stream(

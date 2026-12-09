@@ -58,9 +58,12 @@ async def ask(
     text: str,
     strategy: ChunkStrategy = ChunkStrategy.STRUCTURE,
     mode: AnswerMode = AnswerMode.AUTO,
+    reasoning: bool = False,
 ) -> Question:
     text = await _validate(session, settings, document_id, text, [mode])
-    question = Question(document_id=document_id, text=text, strategy=strategy, mode=mode)
+    question = Question(
+        document_id=document_id, text=text, strategy=strategy, mode=mode, reasoning=reasoning
+    )
     session.add(question)
     await session.commit()
     await queue.enqueue_job("answer_question", str(question.id))
@@ -75,6 +78,7 @@ async def compare(
     text: str,
     modes: list[AnswerMode],
     strategy: ChunkStrategy = ChunkStrategy.STRUCTURE,
+    reasoning: bool = False,
 ) -> list[Question]:
     """Ask the same question once per mode, as one comparison. The answers run as
     separate jobs, so they stream side by side and are timed independently."""
@@ -90,6 +94,7 @@ async def compare(
             strategy=strategy,
             mode=mode,
             comparison_id=comparison_id,
+            reasoning=reasoning,
         )
         for mode in unique
     ]

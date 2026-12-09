@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { AutoTextarea } from "@/components/ui/AutoTextarea";
 import { cx } from "@/components/ui/cx";
 import { ArrowUpRight, Check } from "@/components/ui/icons";
+import { ReasoningToggle } from "@/components/ui/ReasoningToggle";
 import { SectionHeader, SkeletonLines } from "@/components/ui/Section";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { Answer } from "@/features/ask/Answer";
@@ -16,6 +17,7 @@ import { RouteCard } from "@/features/ask/RouteCard";
 import { isActive, type AnswerState, type Candidate, type QuestionData } from "@/features/ask/state";
 import { useQuestion } from "@/features/ask/useQuestion";
 import { bestIndex, columnMetrics, type ColumnMetrics } from "./metrics";
+import { ChatModelQuery } from "@/features/ask/queries";
 import { CompareQuestion, ComparisonQuery } from "./queries";
 
 const SUGGESTIONS = [
@@ -36,6 +38,9 @@ export function ComparePanel({ documentId, graphReady }: { documentId: string; g
   const [text, setText] = useState("");
   const [modes, setModes] = useState<AnswerMode[]>(DEFAULT_MODES);
   const [error, setError] = useState<string | null>(null);
+  const [reasoning, setReasoning] = useState(false);
+  const [{ data: chat }] = useQuery({ query: ChatModelQuery });
+  const canReason = chat?.chatModel.reasoning ?? false;
   const [{ fetching }, compare] = useMutation(CompareQuestion);
   const [{ data }] = useQuery({
     query: ComparisonQuery,
@@ -60,7 +65,13 @@ export function ComparePanel({ documentId, graphReady }: { documentId: string; g
     if (!question.trim()) return;
     setError(null);
     const ordered = MODES.map((m) => m.value).filter((m) => modes.includes(m));
-    const result = await compare({ documentId, question, modes: ordered, strategy: "STRUCTURE" });
+    const result = await compare({
+      documentId,
+      question,
+      modes: ordered,
+      strategy: "STRUCTURE",
+      reasoning: canReason && reasoning,
+    });
     if (result.error) {
       setError(result.error.graphQLErrors[0]?.message ?? result.error.message);
       return;
@@ -110,9 +121,17 @@ export function ComparePanel({ documentId, graphReady }: { documentId: string; g
                       on ? "bg-foreground text-background" : "bg-subtle text-muted hover:text-foreground",
                     )}
                   >
-                    <input type="checkbox" checked={on} onChange={() => toggle(m.value)} className="sr-only" />
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() => toggle(m.value)}
+                      className="sr-only"
+                    />
                     <Check
-                      className={cx("h-3 w-3 transition-all duration-200", on ? "w-3 opacity-100" : "-ml-1.5 w-0 opacity-0")}
+                      className={cx(
+                        "h-3 w-3 transition-all duration-200",
+                        on ? "w-3 opacity-100" : "-ml-1.5 w-0 opacity-0",
+                      )}
                       strokeWidth={2}
                     />
                     {m.label}
@@ -121,6 +140,14 @@ export function ComparePanel({ documentId, graphReady }: { documentId: string; g
               })}
             </fieldset>
             <span className="ml-1 text-[11px] text-faint">{modes.length} of 2–4</span>
+            {canReason && (
+              <ReasoningToggle
+                size="sm"
+                on={reasoning}
+                onChange={setReasoning}
+                model={chat?.chatModel.model}
+              />
+            )}
             <Button
               type="submit"
               variant="primary"
@@ -158,7 +185,9 @@ export function ComparePanel({ documentId, graphReady }: { documentId: string; g
 
       {comparison && (
         <div key={comparison.id} className="animate-enter space-y-4">
-          <h2 className="text-[17px] leading-snug font-semibold tracking-[-0.015em]">{comparison.questions[0]?.text}</h2>
+          <h2 className="text-[17px] leading-snug font-semibold tracking-[-0.015em]">
+            {comparison.questions[0]?.text}
+          </h2>
           <Columns columns={columns} />
         </div>
       )}
@@ -179,7 +208,9 @@ function Columns({ columns }: { columns: Column[] }) {
   const questions = states.map((s) => s?.question ?? null);
   return (
     <div className="space-y-8">
-      <div className={`grid gap-3 ${columns.length >= 3 ? "lg:grid-cols-3" : "lg:grid-cols-2"} ${columns.length === 4 ? "xl:grid-cols-4" : ""}`}>
+      <div
+        className={`grid gap-3 ${columns.length >= 3 ? "lg:grid-cols-3" : "lg:grid-cols-2"} ${columns.length === 4 ? "xl:grid-cols-4" : ""}`}
+      >
         {columns.map((column, i) => (
           <CompareColumn key={column.id} column={column} state={states[i]} index={i} />
         ))}
@@ -191,7 +222,15 @@ function Columns({ columns }: { columns: Column[] }) {
   );
 }
 
-function CompareColumn({ column, state, index }: { column: Column; state: AnswerState | null; index: number }) {
+function CompareColumn({
+  column,
+  state,
+  index,
+}: {
+  column: Column;
+  state: AnswerState | null;
+  index: number;
+}) {
   const [picked, setPicked] = useState<Candidate | null>(null);
   const question = state?.question ?? null;
   const streaming = state !== null && isActive(state.status);
@@ -208,7 +247,12 @@ function CompareColumn({ column, state, index }: { column: Column; state: Answer
         </h3>
         <p className="flex items-center gap-1.5 text-xs text-faint">
           {streaming ? (
-            <StatusDot tone="accent" pulse label={state?.step || "Waiting for a worker"} className="text-xs" />
+            <StatusDot
+              tone="accent"
+              pulse
+              label={state?.step || "Waiting for a worker"}
+              className="text-xs"
+            />
           ) : (
             <span className="font-mono">{question?.model ?? ""}</span>
           )}
@@ -228,7 +272,10 @@ function CompareColumn({ column, state, index }: { column: Column; state: Answer
       )}
       {state?.error && <p className="text-[13px] text-danger">{state.error}</p>}
       {picked && (
-        <blockquote key={picked.chunkId} className="mt-auto animate-enter space-y-1 rounded-xl bg-subtle/70 px-3.5 py-3 text-xs">
+        <blockquote
+          key={picked.chunkId}
+          className="mt-auto animate-enter space-y-1 rounded-xl bg-subtle/70 px-3.5 py-3 text-xs"
+        >
           <div className="text-faint">
             <span className="font-mono text-accent">{picked.passageNumber}</span> · p. {picked.pageStart}
             {picked.headingPath.length > 0 && ` · ${picked.headingPath.join(" › ")}`}
@@ -255,7 +302,10 @@ function formatMs(ms: number): string {
  * row is marked in bold (lower is better there); counts are shown plain. */
 function Summary({ columns, questions }: { columns: Column[]; questions: QuestionData[] }) {
   const metrics: ColumnMetrics[] = questions.map((q, i) =>
-    columnMetrics(q, questions.filter((_, j) => j !== i)),
+    columnMetrics(
+      q,
+      questions.filter((_, j) => j !== i),
+    ),
   );
   const pick = (key: keyof ColumnMetrics) => metrics.map((m) => m[key]);
   const count = (v: number) => v.toLocaleString();
@@ -281,7 +331,9 @@ function Summary({ columns, questions }: { columns: Column[]; questions: Questio
               {columns.map((c, i) => (
                 <th key={c.id} className="px-4 py-2.5 text-right font-medium">
                   {MODE_LABEL[c.requested]}
-                  {c.requested === "AUTO" && questions[i].mode !== "AUTO" && ` → ${MODE_LABEL[questions[i].mode]}`}
+                  {c.requested === "AUTO" &&
+                    questions[i].mode !== "AUTO" &&
+                    ` → ${MODE_LABEL[questions[i].mode]}`}
                 </th>
               ))}
             </tr>
@@ -291,7 +343,9 @@ function Summary({ columns, questions }: { columns: Column[]; questions: Questio
               const best = row.lowerIsBetter ? bestIndex(row.values) : -1;
               return (
                 <tr key={row.label} className="border-t border-border transition-colors hover:bg-subtle/50">
-                  <th scope="row" className="px-4 py-2.5 text-left font-normal text-muted">{row.label}</th>
+                  <th scope="row" className="px-4 py-2.5 text-left font-normal text-muted">
+                    {row.label}
+                  </th>
                   {row.values.map((v, i) => (
                     <td
                       key={columns[i].id}
@@ -300,7 +354,9 @@ function Summary({ columns, questions }: { columns: Column[]; questions: Questio
                         i === best ? "font-semibold text-foreground" : "text-muted",
                       )}
                     >
-                      {i === best && <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-success align-middle" />}
+                      {i === best && (
+                        <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-success align-middle" />
+                      )}
                       {v == null ? "–" : row.format(v)}
                     </td>
                   ))}

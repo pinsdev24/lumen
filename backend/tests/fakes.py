@@ -65,11 +65,22 @@ class FakeChat:
         self.json_reply = json_reply
         self.prompts: list[tuple[str, list[ChatMessage]]] = []
         self.json_prompts: list[tuple[str, str]] = []
+        self.reasoning_requests: list[bool] = []
+        self.can_reason = False
+
+    async def supports_reasoning(self) -> bool:
+        return self.can_reason
 
     async def stream(
-        self, system: str, messages: Sequence[ChatMessage], *, max_tokens: int
+        self,
+        system: str,
+        messages: Sequence[ChatMessage],
+        *,
+        max_tokens: int,
+        reasoning: bool = False,
     ) -> AsyncIterator[str | Usage]:
         self.prompts.append((system, list(messages)))
+        self.reasoning_requests.append(reasoning)
         for i in range(0, len(self.reply), 7):
             yield self.reply[i : i + 7]
         if self.error is not None:
