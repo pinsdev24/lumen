@@ -8,6 +8,8 @@ to a highlighted passage in the PDF.
 [![CI](https://github.com/pinsdev24/lumen/actions/workflows/ci.yml/badge.svg)](https://github.com/pinsdev24/lumen/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+**[Live demo](https://prestilienpindoh.me/lumen)** · [Architecture](#architecture) · [Quick start](#quick-start) · [Evals](docs/evals.md) · [Decision records](docs/adr/README.md)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/graph-explorer-dark.png">
   <img alt="The knowledge graph explorer with one community selected and its report alongside" src="docs/images/graph-explorer.png">
@@ -82,28 +84,10 @@ The API takes uploads and questions and relays live events. A worker does the wo
 ingestion jobs build both indexes, answer jobs route, retrieve and generate. Every step
 publishes events to a Redis Stream that the browser follows over a GraphQL subscription.
 
-```mermaid
-flowchart LR
-    browser["Browser<br/>Next.js, urql, pdf.js"]
-    api["API<br/>FastAPI + Strawberry GraphQL"]
-    redis[("Redis<br/>arq job queue<br/>event stream per run and question")]
-    worker["Worker<br/>arq: pipeline and answer jobs"]
-    pg[("Postgres 16 + pgvector<br/>documents, chunks, vectors,<br/>full-text, runs, questions")]
-    neo[("Neo4j 5<br/>entities, relations,<br/>communities, entity vectors")]
-    llm["Models<br/>Ollama by default,<br/>Claude or OpenAI-compatible"]
-
-    browser -- "queries, mutations (HTTP)<br/>subscriptions (WebSocket)" --> api
-    browser -- "PDF upload and download (REST)" --> api
-    api -- "enqueue jobs" --> redis
-    redis -- "jobs" --> worker
-    worker -- "events" --> redis
-    redis -- "events" --> api
-    api -- "reads" --> pg
-    api -- "reads" --> neo
-    worker -- "chunks, vectors, answers" --> pg
-    worker -- "knowledge graph" --> neo
-    worker -- "embed, extract, answer" --> llm
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.svg">
+  <img alt="Lumen system architecture: the Next.js web app talks GraphQL to a FastAPI API; the API queues jobs on Redis and relays events from Redis Streams; an arq worker runs ingestion and answer jobs, reads and writes Postgres with pgvector and Neo4j, and calls the models; traces go to Jaeger" src="docs/images/architecture.svg">
+</picture>
 
 ### Ingestion: one PDF, two indexes
 
@@ -130,26 +114,38 @@ flowchart LR
     chunk --> embed
     index -- "document ready:<br/>vector answers work" --> extract
     summarize --> ready["graph ready:<br/>graph answers work"]
+
+    classDef key stroke:#5b5bd6,stroke-width:2px
+    class index,summarize key
 ```
 
 ### Answering: route, retrieve, generate
 
 ```mermaid
 flowchart TD
-    q["Question"] --> mode{"Mode?"}
-    mode -- "Auto" --> router["Router<br/>wording signals + entity names from the graph,<br/>then a small model call; rules as fallback"]
-    mode -- "chosen by the reader" --> retrieve
-    router -- "fact" --> V["Vector"]
-    router -- "multi-hop" --> L["Graph: local"]
-    router -- "theme" --> G["Graph: global"]
-    router -- "mixed or unsure" --> F["Fused"]
-    V --> retrieve["Numbered passages<br/>(Postgres chunks, whatever the strategy)"]
-    L --> retrieve
-    G --> retrieve
-    F --> retrieve
-    retrieve --> gen["LLM, streamed token by token"]
-    gen --> check["Citation check<br/>each [n] must match a passage"]
-    check --> answer["Answer with citations,<br/>scores, path and timings stored"]
+    q(["Question"]) --> mode{"Mode"}
+    mode -- "Auto" --> router["<b>Router</b><br/>wording signals and graph entity names,<br/>then one small model call (rules as fallback)"]
+    router -- "fact" --> V
+    router -- "multi-hop" --> L
+    router -- "theme" --> G
+    router -- "mixed or unsure" --> F
+    mode -- "picked by the reader" --> S
+
+    subgraph S ["Retrieval strategy"]
+        direction LR
+        V["Vector"]
+        L["Graph: local"]
+        G["Graph: global"]
+        F["Fused"]
+    end
+
+    S --> passages["Numbered passages<br/>Postgres chunks, whatever the strategy"]
+    passages --> gen["<b>LLM</b><br/>streamed token by token"]
+    gen --> check["<b>Citation check</b><br/>each [n] must match a passage"]
+    check --> stored(["Answer, citations, scores,<br/>graph path and timings stored"])
+
+    classDef key stroke:#5b5bd6,stroke-width:2px
+    class router,gen,check key
 ```
 
 ### Vector RAG and GraphRAG side by side
@@ -189,6 +185,9 @@ flowchart TB
     l3 --> P
     g3 --> P
     F --> P
+
+    classDef key stroke:#5b5bd6,stroke-width:2px
+    class P key
 ```
 
 | Layer | Choice | Why |
@@ -316,7 +315,7 @@ backend/            Python 3.12, uv
   app/demo/         recorder for the static demo snapshot
   evals/            eval sets, thresholds, results
 frontend/           Next.js, TypeScript, urql; one folder per feature in src/features/
-docs/               architecture, evals, ADRs, screenshots
+docs/               architecture, evals, ADRs, diagrams, screenshots
 samples/            the sample report (Markdown source and PDF)
 schema.graphql      the exported GraphQL schema the frontend types are generated from
 ```

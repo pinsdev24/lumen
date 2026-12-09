@@ -3,20 +3,16 @@
 Lumen is one ingestion pipeline that builds two indexes, and one query path that picks
 between them.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/architecture-dark.svg">
+  <img alt="Lumen system architecture: the Next.js web app talks GraphQL to a FastAPI API; the API queues jobs on Redis and relays events from Redis Streams; an arq worker runs ingestion and answer jobs, reads and writes Postgres with pgvector and Neo4j, and calls the models; traces go to Jaeger" src="images/architecture.svg">
+</picture>
+
+The ingestion stages in order:
+
 ```mermaid
-flowchart TB
-    browser["Browser (Next.js)"] -- "GraphQL: queries, mutations,<br/>subscriptions" --> api["API (FastAPI + Strawberry)"]
-    api -- "enqueue" --> redis[("Redis<br/>arq queue + event streams")]
-    redis -- "events" --> api
-    redis -- "job" --> worker["Worker (arq)"]
-    worker -- "events" --> redis
-    subgraph stages ["Pipeline stages"]
-        direction LR
-        parse --> chunk --> embed --> index --> extract["extract graph"] --> resolve --> communities --> summarize
-    end
-    worker --> stages
-    stages -- "documents, chunks, vectors,<br/>full-text, runs, events" --> pg[("Postgres + pgvector")]
-    stages -- "entities, relations,<br/>communities (cite chunk ids)" --> neo[("Neo4j")]
+flowchart LR
+    parse --> chunk --> embed --> index --> extract["extract graph"] --> resolve --> communities --> summarize
 ```
 
 ## Ingestion
