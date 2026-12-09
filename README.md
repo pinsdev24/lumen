@@ -179,6 +179,43 @@ How to read these numbers:
   even with qwen3's thinking mode already off. Graph global sends about 2.5 times as many
   input tokens as vector.
 
+#### After the router change
+
+The router now hedges to fused when it is unsure ([ADR 0009](docs/adr/0009-router-fusion-and-compare.md)).
+It was then re-run on the same machine
+([router only](backend/evals/results/history/2026-12-09-saltmarsh-router.md),
+[Auto answers](backend/evals/results/history/2026-12-09-saltmarsh-auto.md)):
+
+- **Routing improved.** 96% of questions now go to the strategy expected for their type,
+  up from 79%. No multi-hop or theme question goes to vector search any more (4 did
+  before).
+- **Auto's retrieval is now the best of any strategy.** Its MRR is 0.89, against 0.86 for
+  vector and 0.79 for fused. Retrieval is deterministic: the new run found the same
+  passages as the earlier run for each of the 24 questions.
+- **The answer scores do not show the improvement.** Scored with the earlier run's answers
+  for the strategies it now picks, Auto would reach 85% key-point coverage, ahead of
+  fused's 82%. Its own new answers scored 69%. The paired difference from fused is
+  −13 points, with a 95% interval of −27 to −1 over questions. These answers came from
+  exactly the same passages, so the gap lies in answering and grading, not in routing.
+
+Two things about how the answers were produced can explain the gap. Neither has been
+measured separately yet:
+
+- **Ollama's context window.** Below 24 GB of GPU memory (an M1 Air, or a CPU container),
+  Ollama's default context is 4k tokens. Graph and fused prompts are about 3,200 tokens at
+  the median, so a long answer runs past the window. Ollama then drops part of the prompt
+  without any error, and a long prompt loses its system prompt and first passages. Lumen
+  now sets the window explicitly (`OLLAMA_NUM_CTX`, default 8k) and logs a warning when a
+  request may not fit. Ollama's server log shows whether this happened: it writes
+  `truncating input prompt` when it cuts a prompt.
+- **Sampling noise.** Answers are sampled at temperature 0.2, and the 4B model also does
+  the grading. Evals now fix the sampling seed, so the same passages give the same answer
+  from run to run. The report checks this ("Repeatability") and gives the paired interval
+  above, so a difference that this eval can't resolve is labelled as such.
+
+None of the numbers above use these fixes. The next full run will show whether Auto beats
+fused once the answers are no longer cut short.
+
 The retrieval part also runs in CI (vector only, CPU embeddings, no reranker), with
 similar numbers: recall@6 is 100% for facts, 94% for multi-hop and 68% for themes.
 

@@ -1,5 +1,6 @@
 """Turn an eval run into tables: per strategy and question type, plus the router."""
 
+import random
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -111,6 +112,48 @@ def router_summary(rows: Sequence[Row]) -> dict[str, Any]:
     }
 
 
+def repeatability(run: EvalRun, metric: Metric) -> dict[str, Any]:
+    """Auto next to the fixed strategy it routed to, on the same question and run. Both
+    used the same passages, so any difference comes from sampling or the judge. Also
+    Auto scored with that strategy's answers: the routing's effect without that noise."""
+    by_key = {(r.question_id, r.strategy): r for r in run.rows if not r.error}
+    pairs = [
+        (auto, by_key[(auto.question_id, auto.mode)])
+        for auto in run.rows
+        if auto.strategy == "auto"
+        and not auto.error
+        and not auto.projected
+        and (auto.question_id, auto.mode) in by_key
+    ]
+    if not pairs:
+        return {}
+    return {
+        "pairs": len(pairs),
+        "same_answer": sum(a.answer.strip() == b.answer.strip() for a, b in pairs),
+        "same_score": sum(metric.value(a) == metric.value(b) for a, b in pairs),
+        "routed": mean(metric.value(b) for _, b in pairs),
+    }
+
+
+def paired_difference(
+    run: EvalRun, metric: Metric, a: str, b: str, *, resamples: int = 2000
+) -> tuple[float, float, float] | None:
+    """Mean of (a - b) over the questions both answered, with a 95% bootstrap interval
+    over questions (seeded, so the report is repeatable). With 24 questions the interval
+    is wide: it says how much the question sample alone could move the difference."""
+    scores: dict[str, dict[str, float]] = {}
+    for r in run.rows:
+        value = metric.value(r)
+        if not r.error and value is not None and r.strategy in (a, b):
+            scores.setdefault(r.question_id, {})[r.strategy] = value
+    diffs = [s[a] - s[b] for s in scores.values() if a in s and b in s]
+    if len(diffs) < 2:
+        return None
+    rng = random.Random(0)
+    means = sorted(sum(rng.choice(diffs) for _ in diffs) / len(diffs) for _ in range(resamples))
+    return sum(diffs) / len(diffs), means[int(0.025 * resamples)], means[int(0.975 * resamples)]
+
+
 def oracle_gap(run: EvalRun, metric: Metric) -> dict[str, float | None]:
     """Auto's score next to the best single strategy chosen per question (the oracle)."""
     fixed = [s for s in run.meta["strategies"] if s != "auto"]
@@ -152,7 +195,13 @@ def to_markdown(run: EvalRun) -> str:
         f"- Answer model: {answer_model}",
         f"- Embeddings: {meta['embedder']} · reranker: {meta['reranker'] or 'none'} · "
         f"router: {meta['router']}",
-        f"- Judge: {meta['judge'] or 'none'}",
+        f"- Judge: {meta['judge'] or 'none'}"
+        + (
+            f" · answer sampling: {meta['sampling']}"
+            if meta.get("sampling") and meta["chat"]
+            else ""
+        )
+        + (f" · context window: {meta['num_ctx']:,} tokens" if meta.get("num_ctx") else ""),
         f"- Run: {meta['date']}, {len(run.rows)} "
         f"{'rows' if meta.get('baseline') or router_only else 'answers'} "
         f"({sum(1 for r in run.rows if r.error)} failed)",
@@ -162,8 +211,15 @@ def to_markdown(run: EvalRun) -> str:
         names = ", ".join(LABELS.get(s, s) for s in baseline["strategies"])
         parts.append(
             f"- {names}: from the earlier run in `{baseline['path']}` ({baseline['date']}, "
-            f"answer model {baseline['chat']}), not re-run."
+            f"answer model {baseline['chat']}, {baseline.get('sampling', 'sampling unknown')}),"
+            " not re-run."
         )
+        if meta["chat"] and baseline.get("sampling") != meta.get("sampling"):
+            parts.append(
+                "- Answers here were sampled differently from the baseline's, so faithfulness "
+                "and coverage are not directly comparable between the two. Retrieval scores "
+                "are."
+            )
     if router_only:
         parts.append(
             "- Router only: no new answers. "
@@ -253,6 +309,34 @@ def to_markdown(run: EvalRun) -> str:
                 f"strategy {_fmt(gap['best_single'], headline.percent)}, oracle (best strategy "
                 f"per question) {_fmt(gap['oracle'], headline.percent)}.",
             ]
+            singles = table(run, headline)
+            best_name = max(
+                (st for st in run.meta["strategies"] if st != "auto"),
+                key=lambda st: singles[st]["all"] or -1.0,
+                default=None,
+            )
+            diff = paired_difference(run, headline, "auto", best_name) if best_name else None
+            if diff and best_name:
+                scale = 100 if headline.percent else 1
+                unit = " points" if headline.percent else ""
+                mean_d, low, high = (v * scale for v in diff)
+                parts += [
+                    "",
+                    f"Auto minus {LABELS.get(best_name, best_name)}: {mean_d:+.0f}{unit}, 95% "
+                    f"interval {low:+.0f} to {high:+.0f} over questions. An interval that "
+                    "includes 0 means this eval cannot tell the two apart.",
+                ]
+            same = repeatability(run, headline)
+            if same:
+                where = "the baseline run's answer" if baseline else "the answer"
+                parts += [
+                    "",
+                    f"Repeatability: on {same['same_answer']} of {same['pairs']} questions "
+                    f"Auto's answer was word for word {where} of the strategy it routed to, "
+                    f"and the {headline.title.lower()} matched on {same['same_score']}. "
+                    "Scored with those strategies' answers instead, Auto's routes reach "
+                    f"{_fmt(same['routed'], headline.percent)}.",
+                ]
 
     failures = [r for r in run.rows if r.error]
     if failures:

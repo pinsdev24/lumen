@@ -52,6 +52,29 @@ async def test_ollama_streams_ndjson_and_reports_usage() -> None:
     ]
 
 
+async def test_ollama_sends_the_context_window_and_warns_before_overflow(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    sent: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        done = {"message": {"content": "{}"}, "done": True, "prompt_eval_count": 1}
+        return httpx.Response(200, text=json.dumps(done))
+
+    chat = OllamaChat(
+        "http://ollama", "qwen3:4b", num_ctx=2048, transport=httpx.MockTransport(handler)
+    )
+    await collect(chat)
+    assert sent[-1]["options"] == {"temperature": 0.2, "num_predict": 100, "num_ctx": 2048}
+    assert "OLLAMA_NUM_CTX" not in caplog.text
+
+    long_prompt = [ChatMessage(role="user", content="word " * 1000)]  # ~1,700 tokens
+    await chat.complete_json("Reply in JSON.", long_prompt, {"type": "object"}, max_tokens=512)
+    assert sent[-1]["options"] == {"temperature": 0, "num_predict": 512, "num_ctx": 2048}
+    assert "may not fit OLLAMA_NUM_CTX=2048" in caplog.text
+
+
 async def test_ollama_missing_model_says_how_to_fix_it() -> None:
     chat = OllamaChat(
         "http://ollama", "nope", transport=httpx.MockTransport(lambda r: httpx.Response(404))

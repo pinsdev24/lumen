@@ -275,3 +275,64 @@ def test_the_held_out_router_set_loads_without_evidence() -> None:
     assert not tuned & {q.question for q in held_out.questions}
     with pytest.raises(InvalidEvalSet, match="needs evidence"):
         load_eval_set(SETS / "saltmarsh-heldout.yaml")
+
+
+def test_runs_pin_answer_sampling_and_say_so() -> None:
+    from app.evals.runner import pin_sampling
+    from app.providers.ollama import OllamaChat
+
+    chat = OllamaChat("http://x", "m", num_ctx=8192)
+    assert pin_sampling(chat, None, 0) == "temperature 0.2, seed 0"
+    assert pin_sampling(chat, 0.0, 7) == "temperature 0, seed 7"
+    assert (chat.temperature, chat.seed) == (0.0, 7)
+    assert chat._options(chat.temperature, 10) == {
+        "temperature": 0.0,
+        "num_predict": 10,
+        "seed": 7,
+        "num_ctx": 8192,
+    }
+    assert pin_sampling(object(), 0.0, 0) == "provider default"
+
+
+def test_the_report_shows_repeatability_and_a_sampling_mismatch(tmp_path: Path) -> None:
+    from app.evals.runner import merge_baseline
+
+    rows = [
+        _graded("m1", "multi_hop", "auto", "graph_local", 0.0),
+        _graded("m1", "multi_hop", "graph_local", "graph_local", 1.0),
+        _graded("f1", "fact", "auto", "vector", 1.0),
+        _graded("f1", "fact", "vector", "vector", 1.0),
+    ]
+    for row in rows:
+        row.answer = "same" if row.question_id == "f1" else f"answer {row.strategy}"
+    one_run = EvalRun(meta=_meta(["auto", "vector", "graph_local"], sampling="t0"), rows=rows)
+    report = to_markdown(one_run)
+    assert "Repeatability: on 1 of 2 questions Auto's answer was word for word the answer" in report
+    assert (
+        "coverage matched on 1. Scored with those strategies' answers instead, Auto's "
+        "routes reach 100%." in report
+    )
+
+    baseline = EvalRun(meta=_meta(["vector", "graph_local"]), rows=rows[1::2])
+    new = EvalRun(meta=_meta(["auto"], sampling="temperature 0, seed 0"), rows=rows[0::2])
+    merged = to_markdown(merge_baseline(new, baseline, tmp_path / "b.json"))
+    assert "temperature 0.2 (app default)), not re-run." in merged
+    assert "not directly comparable" in merged
+    assert "word for word the baseline run's answer" in merged
+
+
+def test_the_paired_difference_has_a_repeatable_interval() -> None:
+    from app.evals.report import metrics_for, paired_difference
+
+    rows = []
+    for i, (auto, fused) in enumerate([(1.0, 1.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)]):
+        rows += [
+            _graded(f"q{i}", "fact", "auto", "fused", auto),
+            _graded(f"q{i}", "fact", "fused", "fused", fused),
+        ]
+    run = EvalRun(meta=_meta(["auto", "fused"]), rows=rows)
+    coverage = next(m for m in metrics_for(run) if m.key == "coverage")
+    first = paired_difference(run, coverage, "auto", "fused")
+    assert first == paired_difference(run, coverage, "auto", "fused")
+    assert first is not None and first[0] == 0.0 and first[1] < 0 < first[2]
+    assert "Auto minus Fused: +0 points, 95% interval" in to_markdown(run)

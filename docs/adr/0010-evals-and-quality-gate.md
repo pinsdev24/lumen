@@ -41,3 +41,22 @@ a chat model, which CI does not have, and model-graded scores are biased.
   whose committed report is what the README quotes.
 - The judge is the configured chat model unless changed; a small local judge is lenient,
   so its scores are best read relative to each other.
+
+## Update (2026-12-09): repeatable answers and honest differences
+
+When Auto was run again after the router change, it found the same passages as before for
+all 24 questions. Yet its key-point coverage fell from a projected 85% to 69%, so on this
+setup the answer scores move more between runs than the strategies differ. Changes:
+
+- Runs fix the answer model's seed and keep the app's temperature. The same passages then
+  give the same answer and the same score, and the report says which sampling it used.
+- The report checks this. It counts how often Auto's answer matches, word for word, the
+  answer of the strategy it routed to, in the same run or the baseline run. It also gives
+  Auto's score computed with those answers.
+- The report gives Auto minus the best single strategy, with a seeded 95% bootstrap
+  interval over questions. An interval that includes 0 is reported as "cannot tell apart",
+  not as a win.
+- Lumen sends an explicit context window to Ollama (`OLLAMA_NUM_CTX`, default 8k). The
+  default window, 4k below 24 GB of GPU memory, silently cut long graph prompts and their
+  answers. That is a bug in the app, not only in the eval.
+

@@ -65,6 +65,11 @@ class EvalConfig:
     # A previous run's JSON: its rows for strategies this run skips join the report, so
     # an Auto-only re-run is still compared with every strategy.
     baseline: Path | None = None
+    # Answer sampling during the run. The app's own temperature by default (qwen3 is not
+    # meant for greedy decoding), with a fixed seed so the same passages give the same
+    # answer, and so the same judge score, from run to run.
+    temperature: float | None = None
+    seed: int = 0
 
 
 @dataclass
@@ -131,6 +136,8 @@ def merge_baseline(run: EvalRun, baseline: EvalRun, source: Path) -> EvalRun:
             "path": str(source),
             "date": baseline.meta.get("date"),
             "chat": baseline.meta.get("chat"),
+            # Runs before sampling was recorded used the app's default.
+            "sampling": baseline.meta.get("sampling", "temperature 0.2 (app default)"),
             "strategies": sorted({r.strategy for r in extra}, key=ORDER.index),
         }
     return EvalRun(meta=meta, rows=run.rows + extra)
@@ -246,6 +253,20 @@ def _route_only(row: Row, route: dict[str, Any], baseline: dict[tuple[str, str],
     row.latency_ms = known.latency_ms
 
 
+def pin_sampling(chat: Any, temperature: float | None, seed: int) -> str:
+    """Fix the answer model's seed (and temperature, if given) for the run, where the
+    provider supports it, and describe what the answers were sampled with."""
+    if temperature is not None and hasattr(chat, "temperature"):
+        chat.temperature = temperature
+    if hasattr(chat, "seed"):
+        chat.seed = seed
+    current = getattr(chat, "temperature", None)
+    if current is None:
+        return "provider default"
+    seed_now = getattr(chat, "seed", None)
+    return f"temperature {current:g}" + (f", seed {seed_now}" if seed_now is not None else "")
+
+
 async def run_eval(
     ctx: dict[str, Any],
     deps: AnswerDeps,
@@ -274,6 +295,7 @@ async def run_eval(
     judge = (
         deps.chat if config.judge and not config.retrieval_only and not config.router_only else None
     )
+    sampling = pin_sampling(deps.chat, config.temperature, config.seed)
     baseline = load_run(config.baseline) if config.baseline else None
     baseline_rows = {(r.question_id, r.strategy): r for r in baseline.rows} if baseline else {}
 
@@ -374,6 +396,8 @@ async def run_eval(
             else f"{chat.model} ({chat.provider})"
         ),
         "router_model": f"{chat.model} ({chat.provider})",
+        "sampling": sampling,
+        "num_ctx": getattr(chat, "num_ctx", None),
         "judge": f"{judge.model} ({judge.provider})" if judge else None,
         "embedder": getattr(deps.embedder, "model", type(deps.embedder).__name__),
         "reranker": deps.reranker_name if deps.reranker else None,

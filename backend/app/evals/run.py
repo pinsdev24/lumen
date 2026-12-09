@@ -54,6 +54,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="an earlier run's JSON: adds its other strategies to the report, and gives "
         "--router-only the scores to project",
     )
+    parser.add_argument(
+        "--temperature",
+        default="app",
+        help="answer temperature for the run (default: the app's own); answers always use "
+        "a fixed seed, so the same passages give the same answer",
+    )
+    parser.add_argument("--seed", type=int, default=0, help="answer sampling seed")
     parser.add_argument("--out", type=Path, default=Path("evals/results"))
     parser.add_argument("--check", type=Path, help="thresholds YAML; exit 1 below them")
     return parser.parse_args(argv)
@@ -89,6 +96,8 @@ async def main(argv: list[str] | None = None) -> int:
         chunks=ChunkStrategy(args.chunks),
         router_only=args.router_only,
         baseline=args.baseline,
+        temperature=None if args.temperature == "app" else float(args.temperature),
+        seed=args.seed,
     )
     ctx: dict[str, Any] = {}
     await startup(ctx)
