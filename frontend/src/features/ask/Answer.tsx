@@ -16,7 +16,7 @@ type Props = {
 export function Answer({ answer, question, streaming, active, onCite }: Props) {
   const passages = passageByNumber(question);
   return (
-    <div className="whitespace-pre-wrap leading-7">
+    <div className="text-[15px] leading-[1.7] whitespace-pre-wrap text-foreground/90">
       {splitCitations(answer).map((part, i) =>
         part.kind === "text" ? (
           <Fragment key={i}>{part.text}</Fragment>
@@ -29,7 +29,7 @@ export function Answer({ answer, question, streaming, active, onCite }: Props) {
                   <span
                     key={n}
                     title="The model cited a passage it was not given"
-                    className="mx-0.5 rounded bg-red-500/10 px-1 text-xs text-red-600 line-through"
+                    className="mx-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[5px] bg-danger/10 px-1 align-[1px] font-mono text-[11px] text-danger line-through"
                   >
                     {n}
                   </span>
@@ -42,10 +42,10 @@ export function Answer({ answer, question, streaming, active, onCite }: Props) {
                   type="button"
                   onClick={() => onCite(candidate)}
                   title={`Page ${candidate.pageStart}: ${candidate.text.slice(0, 120)}…`}
-                  className={`mx-0.5 rounded px-1.5 align-baseline text-xs font-medium tabular-nums transition ${
+                  className={`mx-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[5px] px-1 align-[1px] font-mono text-[11px] font-medium tabular-nums transition-all duration-150 active:scale-90 ${
                     selected
-                      ? "bg-accent text-white"
-                      : "bg-accent/15 text-accent hover:bg-accent/25"
+                      ? "bg-accent text-accent-contrast shadow-[0_1px_4px_-1px_var(--accent)]"
+                      : "bg-accent/10 text-accent hover:-translate-y-px hover:bg-accent/20"
                   }`}
                 >
                   {n}
@@ -55,7 +55,7 @@ export function Answer({ answer, question, streaming, active, onCite }: Props) {
           </span>
         ),
       )}
-      {streaming && <span className="ml-0.5 inline-block h-4 w-2 animate-pulse bg-accent/70 align-middle" />}
+      {streaming && <span className="ml-0.5 inline-block h-[1.1em] w-[2px] animate-caret rounded-full bg-accent align-[-0.2em]" />}
     </div>
   );
 }

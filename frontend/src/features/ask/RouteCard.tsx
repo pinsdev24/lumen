@@ -15,13 +15,18 @@ export function RouteCard({ question }: { question: QuestionData }) {
     ...signals.multiHopTerms.map((t) => ({ label: t, kind: "connection" })),
   ];
   return (
-    <div className="space-y-2 rounded-lg border border-border bg-border/20 px-3 py-2.5 text-sm">
-      <p>
-        <span className="font-medium">Router chose {MODE_LABEL[route.mode]}</span>
+    <div className="space-y-2 rounded-xl bg-subtle/70 px-3.5 py-3 text-[13px]">
+      <p className="flex flex-wrap items-center gap-x-1.5">
+        <span className="inline-flex items-center gap-1.5 font-medium">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="text-accent">
+            <path d="M2.5 8h3M5.5 8c2 0 2-4 4.5-4h3.5M5.5 8c2 0 2 4 4.5 4h3.5M11.5 2l2 2-2 2M11.5 10l2 2-2 2" />
+          </svg>
+          Routed to {MODE_LABEL[route.mode]}
+        </span>
         {route.questionType && (
-          <span className="text-muted"> · {QUESTION_TYPE_LABEL[route.questionType] ?? route.questionType}</span>
+          <span className="text-faint">· {QUESTION_TYPE_LABEL[route.questionType] ?? route.questionType}</span>
         )}
-        <span className="text-muted"> · {route.method === "model" ? "decided by the model" : "decided by rules"}</span>
+        <span className="text-faint">· {route.method === "model" ? "decided by the model" : "decided by rules"}</span>
       </p>
       <p className="text-muted">{route.reason}</p>
       {chips.length > 0 && (
@@ -30,8 +35,8 @@ export function RouteCard({ question }: { question: QuestionData }) {
             <li
               key={`${c.kind}:${c.label}`}
               title={c.kind === "entity" ? "Graph entity named in the question" : `${c.kind} wording`}
-              className={`rounded-full px-2 py-0.5 ${
-                c.kind === "entity" ? "bg-accent/15 text-accent" : "bg-border/70 text-muted"
+              className={`rounded-md px-1.5 py-0.5 ${
+                c.kind === "entity" ? "bg-accent/10 text-accent" : "bg-surface text-muted shadow-card"
               }`}
             >
               {c.label}
@@ -39,7 +44,7 @@ export function RouteCard({ question }: { question: QuestionData }) {
           ))}
         </ul>
       )}
-      {route.error && <p className="text-xs text-amber-700 dark:text-amber-400">{route.error}</p>}
+      {route.error && <p className="text-xs text-warning">{route.error}</p>}
     </div>
   );
 }

@@ -14,6 +14,8 @@ import {
   type StageState,
 } from "./state";
 import { LANES, STAGE_DESCRIPTIONS, STAGE_LABELS } from "./stages";
+import { cx } from "@/components/ui/cx";
+import { Check } from "@/components/ui/icons";
 import { StageSummary } from "./StageSummary";
 
 const RunEvents = graphql(`
@@ -51,46 +53,86 @@ function formatDuration(ms: number | null): string {
   return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
 
-const DOT: Record<StageState["status"], string> = {
-  pending: "border-border",
-  running: "border-accent animate-pulse",
-  done: "border-emerald-500 bg-emerald-500",
-  skipped: "border-border bg-border",
-  failed: "border-red-500 bg-red-500",
-};
-
-function StageCard({ stage, state }: { stage: Stage; state: StageState }) {
-  const muted = state.status === "pending" || state.status === "skipped";
+/** The marker on the timeline: a check once done, a breathing ring while running. */
+function StageMarker({ status }: { status: StageState["status"] }) {
   return (
-    <li className="relative rounded-xl border border-border p-4">
-      <div className="flex items-center gap-3">
-        <span aria-hidden className={`h-3 w-3 shrink-0 rounded-full border-2 ${DOT[state.status]}`} />
-        <div className="min-w-0">
-          <div className={`font-medium ${muted ? "text-muted" : ""}`}>{STAGE_LABELS[stage]}</div>
-          <div className="truncate text-xs text-muted">{STAGE_DESCRIPTIONS[stage]}</div>
+    <span
+      aria-hidden
+      className={cx(
+        "absolute top-[18px] left-0 flex h-4 w-4 items-center justify-center rounded-full transition-colors duration-300",
+        status === "done" && "bg-success text-white",
+        status === "failed" && "bg-danger text-white",
+        status === "running" && "bg-surface ring-[1.5px] ring-accent",
+        status === "pending" && "bg-background ring-1 ring-border-strong",
+        status === "skipped" && "bg-subtle ring-1 ring-border",
+      )}
+    >
+      {status === "done" && <Check className="h-2.5 w-2.5" strokeWidth={2.5} />}
+      {status === "failed" && <span className="h-[1.5px] w-2 rounded-full bg-white" />}
+      {status === "skipped" && <span className="h-px w-1.5 rounded-full bg-faint" />}
+      {status === "running" && (
+        <>
+          <span className="absolute inset-0 animate-ping rounded-full ring-1 ring-accent/60" />
+          <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+        </>
+      )}
+    </span>
+  );
+}
+
+function StageCard({ stage, state, index }: { stage: Stage; state: StageState; index: number }) {
+  const muted = state.status === "pending" || state.status === "skipped";
+  const reached = state.status === "done" || state.status === "skipped";
+  return (
+    <li className="group relative pb-3 pl-8 last:pb-0">
+      <span
+        aria-hidden
+        className={cx(
+          "absolute top-[38px] bottom-0 left-[7.5px] w-px transition-colors duration-500 group-last:hidden",
+          reached ? "bg-success/40" : "bg-border",
+        )}
+      />
+      <StageMarker status={state.status} />
+      <div
+        className={cx(
+          "rounded-2xl p-4 transition-[background-color,box-shadow] duration-300",
+          muted ? "bg-transparent shadow-[0_0_0_1px_var(--border)]" : "bg-surface shadow-card",
+          state.status === "running" && "shadow-raised",
+        )}
+      >
+        <div className="flex items-start gap-3">
+          <div className="min-w-0">
+            <div className={cx("flex items-baseline gap-2 text-[14px] font-medium", muted && "text-muted")}>
+              <span className="font-mono text-[11px] font-normal text-faint tabular-nums">
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              {STAGE_LABELS[stage]}
+            </div>
+            <div className="mt-0.5 truncate text-xs text-faint">{STAGE_DESCRIPTIONS[stage]}</div>
+          </div>
+          <span className="ml-auto shrink-0 pt-0.5 font-mono text-[11px] tabular-nums text-faint">
+            {state.status === "running"
+              ? state.message || `${Math.round(state.progress * 100)}%`
+              : state.status === "skipped"
+                ? String(state.summary?.reason ?? "skipped")
+                : formatDuration(durationMs(state))}
+          </span>
         </div>
-        <span className="ml-auto shrink-0 text-xs tabular-nums text-muted">
-          {state.status === "running"
-            ? state.message || `${Math.round(state.progress * 100)}%`
-            : state.status === "skipped"
-              ? String(state.summary?.reason ?? "skipped")
-              : formatDuration(durationMs(state))}
-        </span>
+        {state.status === "running" && (
+          <div className="mt-3 h-1 overflow-hidden rounded-full bg-subtle">
+            <div
+              className="h-full rounded-full bg-accent transition-[width] duration-500 ease-[var(--ease-out-soft)]"
+              style={{ width: `${Math.round(state.progress * 100)}%` }}
+            />
+          </div>
+        )}
+        {state.status === "failed" && <p className="mt-3 text-[13px] text-danger">{state.message}</p>}
+        {state.status === "done" && state.summary && (
+          <div className="mt-4 animate-fade border-t border-border pt-4">
+            <StageSummary stage={stage} summary={state.summary} />
+          </div>
+        )}
       </div>
-      {state.status === "running" && (
-        <div className="mt-3 h-1 overflow-hidden rounded-full bg-border">
-          <div
-            className="h-full bg-accent transition-all"
-            style={{ width: `${Math.round(state.progress * 100)}%` }}
-          />
-        </div>
-      )}
-      {state.status === "failed" && <p className="mt-3 text-sm text-red-600">{state.message}</p>}
-      {state.status === "done" && state.summary && (
-        <div className="mt-4">
-          <StageSummary stage={stage} summary={state.summary} />
-        </div>
-      )}
     </li>
   );
 }
@@ -123,19 +165,30 @@ export function PipelineView({ runId, live, onFinished }: Props) {
   }, [live, state, onFinished]);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      {LANES.map((lane) => (
-        <section key={lane.title}>
-          <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted">
-            {lane.title}
-          </h3>
-          <ol className="space-y-3">
-            {lane.stages.map((stage) => (
-              <StageCard key={stage} stage={stage} state={stageState(state, stage)} />
-            ))}
-          </ol>
-        </section>
-      ))}
+    <div className="grid gap-x-8 gap-y-10 lg:grid-cols-2">
+      {LANES.map((lane, laneIndex) => {
+        const done = lane.stages.filter((st) => stageState(state, st).status === "done").length;
+        return (
+          <section key={lane.title}>
+            <h3 className="mb-4 flex items-center gap-2 text-[13px] font-medium">
+              {lane.title}
+              <span className="font-mono text-xs font-normal text-faint tabular-nums">
+                {done}/{lane.stages.length}
+              </span>
+            </h3>
+            <ol>
+              {lane.stages.map((stage, i) => (
+                <StageCard
+                  key={stage}
+                  stage={stage}
+                  state={stageState(state, stage)}
+                  index={laneIndex * LANES[0].stages.length + i}
+                />
+              ))}
+            </ol>
+          </section>
+        );
+      })}
     </div>
   );
 }

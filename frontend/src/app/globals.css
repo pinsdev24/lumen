@@ -1,30 +1,107 @@
 @import "tailwindcss";
 
+/*
+ * Lumen design tokens.
+ * One neutral ramp, one accent, three status hues. Borders are translucent so they read
+ * the same on every surface; elevation comes from a hairline ring plus a soft shadow
+ * rather than heavy outlines.
+ */
 :root {
   --background: #fafaf9;
-  --foreground: #1c1917;
-  --muted: #78716c;
-  --border: #e7e5e4;
-  --accent: #4f46e5;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-muted: var(--muted);
-  --color-border: var(--border);
-  --color-accent: var(--accent);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --surface: #ffffff;
+  --subtle: #f4f4f2;
+  --foreground: #1b1b1a;
+  --muted: #6b6a66;
+  --faint: #a19f99;
+  --border: rgb(27 27 26 / 0.08);
+  --border-strong: rgb(27 27 26 / 0.14);
+  --accent: #5b5bd6;
+  --accent-contrast: #ffffff;
+  --success: #2c9a68;
+  --warning: #c27a12;
+  --danger: #d0453a;
+  --chart-dense: #3f8fe0;
+  --chart-keyword: #d99a1e;
+  --chart-rerank: #2c9a68;
+  --highlight: rgb(255 214 74 / 0.42);
+  --shadow-card: 0 0 0 1px var(--border), 0 1px 2px rgb(27 27 26 / 0.04);
+  --shadow-raised:
+    0 0 0 1px var(--border), 0 2px 4px rgb(27 27 26 / 0.04), 0 8px 24px -6px rgb(27 27 26 / 0.1);
+  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0c0a09;
-    --foreground: #f5f5f4;
-    --muted: #a8a29e;
-    --border: #292524;
-    --accent: #818cf8;
+    --background: #0b0b0b;
+    --surface: #141414;
+    --subtle: #1c1c1b;
+    --foreground: #ededeb;
+    --muted: #9b9a95;
+    --faint: #64635f;
+    --border: rgb(255 255 255 / 0.08);
+    --border-strong: rgb(255 255 255 / 0.15);
+    --accent: #8d8ef4;
+    --accent-contrast: #0b0b0b;
+    --success: #45c08a;
+    --warning: #e3a43b;
+    --danger: #f06a5e;
+    --chart-dense: #5aa6f0;
+    --chart-keyword: #e3a43b;
+    --chart-rerank: #45c08a;
+    --highlight: rgb(255 214 74 / 0.3);
+    --shadow-card: 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-raised: 0 0 0 1px var(--border-strong), 0 12px 32px -8px rgb(0 0 0 / 0.6);
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-subtle: var(--subtle);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-accent: var(--accent);
+  --color-accent-contrast: var(--accent-contrast);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-chart-dense: var(--chart-dense);
+  --color-chart-keyword: var(--chart-keyword);
+  --color-chart-rerank: var(--chart-rerank);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --shadow-card: var(--shadow-card);
+  --shadow-raised: var(--shadow-raised);
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-enter: enter 420ms var(--ease-out-soft) both;
+  --animate-fade: fade 240ms ease-out both;
+  --animate-caret: caret 1s steps(1) infinite;
+  --animate-grow: grow 700ms var(--ease-out-soft) both;
+
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes grow {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes caret {
+    50% {
+      opacity: 0;
+    }
   }
 }
 
@@ -32,4 +109,38 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  letter-spacing: -0.006em;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
+}
+
+/* One focus treatment everywhere, only for keyboard users. */
+:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--accent) 70%, transparent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Disclosure triangles are replaced by our own chevron. */
+summary {
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
 }

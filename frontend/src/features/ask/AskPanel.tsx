@@ -4,6 +4,12 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "urql";
 import type { AnswerMode, ChunkStrategy } from "@/graphql/generated/graphql";
+import { cx } from "@/components/ui/cx";
+import { Disclosure } from "@/components/ui/Disclosure";
+import { ArrowUp, ArrowUpRight } from "@/components/ui/icons";
+import { Kbd } from "@/components/ui/Kbd";
+import { SectionHeader, SkeletonLines } from "@/components/ui/Section";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { API_BASE } from "@/lib/api";
 import { PdfViewer, type Highlight } from "@/features/pdf/PdfViewer";
 import { Answer } from "./Answer";
@@ -21,9 +27,9 @@ const SUGGESTIONS = [
   "Which numbers or figures does it report?",
 ];
 
-const STRATEGIES: { value: ChunkStrategy; label: string }[] = [
-  { value: "STRUCTURE", label: "Structure-aware chunks" },
-  { value: "FIXED", label: "Fixed-size chunks" },
+const STRATEGIES: { value: ChunkStrategy; label: string; title: string }[] = [
+  { value: "STRUCTURE", label: "Structure", title: "Structure-aware chunks" },
+  { value: "FIXED", label: "Fixed", title: "Fixed-size chunks" },
 ];
 
 export function AskPanel({ documentId, graphReady }: { documentId: string; graphReady: boolean }) {
@@ -89,78 +95,85 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
   const streaming = state !== null && isActive(state.status);
   const previous = history?.document?.questions ?? [];
 
+  const usesChunks = mode === "VECTOR" || mode === "FUSED" || mode === "AUTO";
+
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
-      <div className="min-w-0 space-y-6">
+    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
+      <div className="min-w-0 space-y-8">
         <form onSubmit={submit} className="space-y-2">
-          <div className="flex gap-2">
+          <div className="rounded-2xl bg-surface shadow-card transition-shadow duration-200 focus-within:shadow-raised">
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Ask a question about this document"
               maxLength={1000}
-              className="min-w-0 flex-1 rounded-lg border border-border bg-transparent px-3 py-2 outline-none focus:border-accent"
+              aria-label="Question"
+              className="w-full bg-transparent px-4 pt-3.5 pb-2 text-[15px] outline-none placeholder:text-faint focus-visible:outline-none"
             />
-            <button
-              type="submit"
-              disabled={asking || !text.trim()}
-              className="rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background disabled:opacity-40"
-            >
-              Ask
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <div className="flex overflow-hidden rounded-lg border border-border" role="radiogroup" aria-label="Answer mode">
-              {MODES.map((m) => {
-                const disabled = m.graph && !graphReady;
-                return (
-                  <button
-                    key={m.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={mode === m.value}
-                    disabled={disabled}
-                    onClick={() => setMode(m.value)}
-                    title={disabled ? "Available once the knowledge graph is built" : m.hint}
-                    className={`px-2.5 py-1 disabled:opacity-40 ${
-                      mode === m.value ? "bg-foreground text-background" : "text-muted hover:text-foreground"
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                );
-              })}
-            </div>
-            {(mode === "VECTOR" || mode === "FUSED" || mode === "AUTO") && STRATEGIES.map((s) => (
-              <button
-                key={s.value}
-                type="button"
-                onClick={() => setStrategy(s.value)}
-                className={`rounded-full border px-2.5 py-1 ${
-                  strategy === s.value
-                    ? "border-foreground text-foreground"
-                    : "border-border text-muted hover:text-foreground"
-                }`}
+            <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
+              <SegmentedControl
+                size="sm"
+                label="Answer mode"
+                value={mode}
+                onChange={setMode}
+                segments={MODES.map((m) => {
+                  const disabled = m.graph && !graphReady;
+                  return {
+                    value: m.value,
+                    label: m.label,
+                    disabled,
+                    title: disabled ? "Available once the knowledge graph is built" : m.hint,
+                  };
+                })}
+              />
+              <div
+                className={cx(
+                  "transition-opacity duration-200",
+                  usesChunks ? "opacity-100" : "pointer-events-none opacity-0",
+                )}
+                aria-hidden={!usesChunks}
               >
-                {s.label}
+                <SegmentedControl
+                  size="sm"
+                  label="Chunks"
+                  value={strategy}
+                  onChange={setStrategy}
+                  segments={STRATEGIES.map((s) => ({ value: s.value, label: s.label, title: s.title }))}
+                />
+              </div>
+              <span className="ml-auto hidden items-center gap-1 text-[11px] text-faint sm:flex">
+                <Kbd>↵</Kbd> to ask
+              </span>
+              <button
+                type="submit"
+                disabled={asking || !text.trim()}
+                aria-label="Ask"
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-foreground text-background transition-[transform,opacity] duration-150 active:scale-90 disabled:opacity-25"
+              >
+                {asking ? (
+                  <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
+                ) : (
+                  <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} />
+                )}
               </button>
-            ))}
+            </div>
           </div>
-          {askError && <p className="text-sm text-red-600">{askError}</p>}
+          {askError && <p className="px-1 text-[13px] text-danger">{askError}</p>}
         </form>
 
         {!questionId && (
-          <div className="space-y-2">
-            <p className="text-sm text-muted">Try one of these:</p>
+          <div className="space-y-2.5">
+            <p className="text-xs text-faint">Try one of these</p>
             <div className="flex flex-wrap gap-2">
               {SUGGESTIONS.map((s) => (
                 <button
                   key={s}
                   type="button"
                   onClick={() => submit(null, s)}
-                  className="rounded-lg border border-border px-3 py-1.5 text-sm hover:border-accent"
+                  className="group inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-[13px] text-muted shadow-card transition-all duration-150 hover:text-foreground hover:shadow-raised active:scale-[0.98]"
                 >
                   {s}
+                  <ArrowUpRight className="h-3 w-3 text-faint transition-transform duration-200 group-hover:translate-x-px group-hover:-translate-y-px group-hover:text-foreground" />
                 </button>
               ))}
             </div>
@@ -168,23 +181,31 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
         )}
 
         {state && (
-          <article className="space-y-5 rounded-xl border border-border p-5">
-            <header className="space-y-1">
-              <h2 className="text-lg font-semibold">{state.question?.text ?? previous.find((q) => q.id === questionId)?.text}</h2>
-              <p className="text-xs text-muted">
-                {streaming
-                  ? state.step || "Starting"
-                  : state.question?.model
-                    ? `Answered by ${state.question.model} (${state.question.provider}) with ${MODE_LABEL[state.question.mode]} retrieval`
-                    : ""}
+          <article key={questionId} className="animate-enter space-y-5 rounded-2xl bg-surface p-6 shadow-card">
+            <header className="space-y-1.5">
+              <h2 className="text-[17px] leading-snug font-semibold tracking-[-0.015em]">
+                {state.question?.text ?? previous.find((q) => q.id === questionId)?.text}
+              </h2>
+              <p className="flex items-center gap-1.5 text-xs text-faint">
+                {streaming ? (
+                  <>
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+                    <span className="text-muted">{state.step || "Starting"}</span>
+                  </>
+                ) : state.question?.model ? (
+                  <>
+                    <span className="font-mono text-muted">{state.question.model}</span>
+                    <span>·</span>
+                    <span>{state.question.provider}</span>
+                    <span>·</span>
+                    <span>{MODE_LABEL[state.question.mode]} retrieval</span>
+                  </>
+                ) : null}
               </p>
             </header>
             {state.question && <RouteCard question={state.question} />}
             {state.status === "RETRIEVING" || (state.status === "QUEUED" && !state.answer) ? (
-              <div className="space-y-2" aria-label="Loading">
-                <div className="h-3 w-3/4 animate-pulse rounded bg-border" />
-                <div className="h-3 w-2/3 animate-pulse rounded bg-border" />
-              </div>
+              <SkeletonLines />
             ) : (
               <Answer
                 answer={state.answer}
@@ -194,57 +215,55 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
                 onCite={select}
               />
             )}
-            {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+            {state.error && <p className="text-[13px] text-danger">{state.error}</p>}
             {state.question && state.question.invalidCitations.length > 0 && (
-              <p className="text-xs text-red-600">
+              <p className="text-xs text-danger">
                 The model cited passage {state.question.invalidCitations.join(", ")}, which it was not
                 given. Those markers are struck through.
               </p>
             )}
             {state.question?.answerPath && (
-              <details open className="space-y-3">
-                <summary className="cursor-pointer text-sm font-semibold">Answer path in the graph</summary>
+              <Disclosure title="Answer path in the graph">
                 <AnswerPath question={state.question} />
-              </details>
+              </Disclosure>
             )}
             {state.question && state.question.candidates.length > 0 && (
-              <details open className="group space-y-3">
-                <summary className="cursor-pointer text-sm font-semibold">Retrieval inspector</summary>
+              <Disclosure title="Retrieval inspector" meta={`${state.question.candidates.length} candidates`}>
                 <RetrievalInspector
                   question={state.question}
                   active={active?.chunkId ?? null}
                   onSelect={select}
                 />
-              </details>
+              </Disclosure>
             )}
             {state.question && state.question.timings.length > 0 && !streaming && (
-              <details open className="space-y-3">
-                <summary className="cursor-pointer text-sm font-semibold">Timings</summary>
+              <Disclosure title="Timings">
                 <Timings question={state.question} />
-              </details>
+              </Disclosure>
             )}
           </article>
         )}
 
         {previous.length > 0 && (
-          <section className="space-y-2">
-            <h3 className="text-sm font-semibold text-muted">Earlier questions</h3>
-            <ul className="space-y-1">
+          <section>
+            <SectionHeader title="Earlier questions" count={previous.length} />
+            <ul className="-mx-2 space-y-0.5">
               {previous.map((q) => (
                 <li key={q.id}>
                   <button
                     type="button"
                     onClick={() => open(q.id)}
-                    className={`w-full truncate rounded-lg px-3 py-1.5 text-left text-sm hover:bg-border/40 ${
-                      q.id === questionId ? "bg-border/50" : ""
-                    }`}
+                    className={cx(
+                      "flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors",
+                      q.id === questionId ? "bg-subtle text-foreground" : "text-muted hover:bg-subtle/70 hover:text-foreground",
+                    )}
                   >
-                    {q.text}
-                    <span className="ml-2 text-xs text-muted">
+                    <span className="min-w-0 flex-1 truncate">{q.text}</span>
+                    {q.status === "FAILED" && <span className="text-xs text-danger">Failed</span>}
+                    <span className="shrink-0 text-xs text-faint">
                       {q.route?.requested === "AUTO" && q.mode !== "AUTO" ? `Auto → ${MODE_LABEL[q.mode]}` : MODE_LABEL[q.mode]}
                       {q.comparisonId ? " · compared" : ""}
                     </span>
-                    {q.status === "FAILED" && <span className="ml-2 text-xs text-red-600">failed</span>}
                   </button>
                 </li>
               ))}
@@ -253,7 +272,7 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
         )}
       </div>
 
-      <div className="lg:sticky lg:top-6 lg:h-[calc(100vh-3rem)]">
+      <div className="lg:sticky lg:top-20 lg:h-[calc(100vh-6rem)]">
         <div className="h-[70vh] lg:h-full">
           <PdfViewer
             url={`${API_BASE}/api/documents/${documentId}/file`}

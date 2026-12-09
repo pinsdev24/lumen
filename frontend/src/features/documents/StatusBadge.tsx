@@ -1,16 +1,14 @@
+import { StatusDot, type Tone } from "@/components/ui/StatusDot";
 import type { DocumentStatus } from "@/graphql/generated/graphql";
 
-const STYLES: Record<DocumentStatus, string> = {
-  UPLOADED: "bg-border text-muted",
-  PROCESSING: "bg-amber-500/15 text-amber-600",
-  READY: "bg-emerald-500/15 text-emerald-600",
-  FAILED: "bg-red-500/15 text-red-600",
+const STATUS: Record<DocumentStatus, { tone: Tone; label: string }> = {
+  UPLOADED: { tone: "neutral", label: "Uploaded" },
+  PROCESSING: { tone: "warning", label: "Processing" },
+  READY: { tone: "success", label: "Ready" },
+  FAILED: { tone: "danger", label: "Failed" },
 };
 
-export function StatusBadge({ status }: { status: DocumentStatus }) {
-  return (
-    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STYLES[status]}`}>
-      {status.toLowerCase()}
-    </span>
-  );
+export function StatusBadge({ status, className }: { status: DocumentStatus; className?: string }) {
+  const s = STATUS[status];
+  return <StatusDot tone={s.tone} label={s.label} pulse={status === "PROCESSING"} className={className} />;
 }

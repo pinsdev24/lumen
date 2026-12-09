@@ -10,6 +10,11 @@ import { ChunkExplorer } from "@/features/chunks/ChunkExplorer";
 import { ComparePanel } from "@/features/compare/ComparePanel";
 import { GraphExplorer } from "@/features/graph/GraphExplorer";
 import { PipelineView } from "@/features/pipeline-view/PipelineView";
+import { Button } from "@/components/ui/Button";
+import { ArrowLeft, Refresh } from "@/components/ui/icons";
+import { SkeletonLines } from "@/components/ui/Section";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { StatusDot, type Tone } from "@/components/ui/StatusDot";
 import { StatusBadge } from "./StatusBadge";
 
 const DocumentQuery = graphql(`
@@ -47,12 +52,12 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "chunks", label: "Chunks" },
 ];
 
-const GRAPH_LABEL: Record<string, string> = {
-  PENDING: "graph pending",
-  BUILDING: "building graph",
-  READY: "graph ready",
-  FAILED: "graph failed",
-  SKIPPED: "graph skipped",
+const GRAPH_STATUS: Record<string, { label: string; tone: Tone }> = {
+  PENDING: { label: "Graph pending", tone: "neutral" },
+  BUILDING: { label: "Building graph", tone: "accent" },
+  READY: { label: "Graph ready", tone: "success" },
+  FAILED: { label: "Graph failed", tone: "danger" },
+  SKIPPED: { label: "Graph skipped", tone: "neutral" },
 };
 
 export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
@@ -68,10 +73,10 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
     setRefreshKey((k) => k + 1);
   }, [refetch]);
 
-  if (error) return <p className="text-red-600">{error.message}</p>;
+  if (error) return <p className="text-[13px] text-danger">{error.message}</p>;
   const doc = data?.document;
-  if (data && !doc) return <p>Document not found.</p>;
-  if (!doc) return <p className="text-muted">Loading…</p>;
+  if (data && !doc) return <p className="text-muted">Document not found.</p>;
+  if (!doc) return <SkeletonLines lines={2} />;
 
   const run = doc.runs.find((r) => r.id === search.get("run")) ?? doc.runs[0];
   const live = run ? run.status === "QUEUED" || run.status === "RUNNING" : false;
@@ -102,65 +107,63 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
     }
   }
 
+  const graph = GRAPH_STATUS[doc.graphStatus];
   return (
-    <div className="space-y-6">
-      <header className="space-y-2">
-        <Link href="/" className="text-sm text-muted hover:text-foreground">
-          ← All documents
+    <div className="space-y-7">
+      <header className="animate-enter space-y-4">
+        <Link
+          href="/"
+          className="group inline-flex items-center gap-1.5 rounded-md text-[13px] text-muted transition-colors hover:text-foreground"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 transition-transform duration-200 group-hover:-translate-x-0.5" />
+          All documents
         </Link>
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">{doc.filename}</h1>
-          <StatusBadge status={doc.status} />
-          {doc.graphStatus !== "PENDING" && (
-            <span
-              className={`rounded-full px-2 py-0.5 text-xs ${
-                doc.graphStatus === "FAILED" ? "bg-red-500/10 text-red-600" : "bg-border/60 text-muted"
-              }`}
-            >
-              {GRAPH_LABEL[doc.graphStatus]}
-            </span>
-          )}
-          {doc.pageCount && <span className="text-sm text-muted">{doc.pageCount} pages</span>}
-          <button
-            type="button"
-            onClick={onReprocess}
-            disabled={live || reprocessing}
-            className="ml-auto rounded-lg border border-border px-3 py-1.5 text-sm disabled:opacity-40"
-          >
+        <div className="min-w-0 space-y-1.5">
+          <h1 className="truncate text-[22px] leading-tight font-semibold tracking-[-0.02em]">{doc.filename}</h1>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <StatusBadge status={doc.status} />
+            {doc.graphStatus !== "PENDING" && (
+              <StatusDot tone={graph.tone} label={graph.label} pulse={doc.graphStatus === "BUILDING"} />
+            )}
+            {doc.pageCount && (
+              <span className="text-[13px] text-faint tabular-nums">{doc.pageCount} pages</span>
+            )}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <SegmentedControl
+            kind="tabs"
+            label="Document views"
+            value={tab}
+            onChange={showTab}
+            segments={TABS.map((t) => ({
+              value: t.id,
+              label: t.label,
+              disabled: unavailable(t.id),
+              title: unavailable(t.id) ? "Available once the pipeline has built it" : undefined,
+            }))}
+          />
+          <Button onClick={onReprocess} disabled={live || reprocessing} className="ml-auto">
+            <Refresh className={reprocessing ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
             Run pipeline again
-          </button>
+          </Button>
         </div>
       </header>
-      <nav className="flex gap-1 border-b border-border" aria-label="Document views">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => showTab(t.id)}
-            disabled={unavailable(t.id)}
-            title={unavailable(t.id) ? "Available once the pipeline has built it" : undefined}
-            className={`-mb-px border-b-2 px-4 py-2 text-sm disabled:opacity-40 ${
-              tab === t.id
-                ? "border-foreground font-medium"
-                : "border-transparent text-muted hover:text-foreground"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
-      {tab === "ask" && <AskPanel documentId={doc.id} graphReady={graphReady} />}
-      {tab === "compare" && <ComparePanel documentId={doc.id} graphReady={graphReady} />}
-      {tab === "graph" && <GraphExplorer documentId={doc.id} />}
-      {tab === "pipeline" && run && (
-        <section className="space-y-4">
-          <p className="text-sm text-muted">
-            {live ? "Streaming live from the worker." : "Replayed from the recorded events of this run."}
-          </p>
-          <PipelineView key={run.id} runId={run.id} live={live} onFinished={onFinished} />
-        </section>
-      )}
-      {tab === "chunks" && <ChunkExplorer key={refreshKey} documentId={doc.id} />}
+      <div key={tab} className="animate-enter">
+        {tab === "ask" && <AskPanel documentId={doc.id} graphReady={graphReady} />}
+        {tab === "compare" && <ComparePanel documentId={doc.id} graphReady={graphReady} />}
+        {tab === "graph" && <GraphExplorer documentId={doc.id} />}
+        {tab === "pipeline" && run && (
+          <section className="space-y-5">
+            <p className="flex items-center gap-2 text-[13px] text-muted">
+              <StatusDot tone={live ? "accent" : "neutral"} pulse={live} />
+              {live ? "Streaming live from the worker." : "Replayed from the recorded events of this run."}
+            </p>
+            <PipelineView key={run.id} runId={run.id} live={live} onFinished={onFinished} />
+          </section>
+        )}
+        {tab === "chunks" && <ChunkExplorer key={refreshKey} documentId={doc.id} />}
+      </div>
     </div>
   );
 }
