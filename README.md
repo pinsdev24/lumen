@@ -198,16 +198,18 @@ It was then re-run on the same machine
   −13 points, with a 95% interval of −27 to −1 over questions. These answers came from
   exactly the same passages, so the gap lies in answering and grading, not in routing.
 
-Two things about how the answers were produced can explain the gap. Neither has been
-measured separately yet:
+Two things about how the answers were produced can explain the gap. The first is
+confirmed, but how much of the gap each one causes has not been measured:
 
 - **Ollama's context window.** Below 24 GB of GPU memory (an M1 Air, or a CPU container),
   Ollama's default context is 4k tokens. Graph and fused prompts are about 3,200 tokens at
   the median, so a long answer runs past the window. Ollama then drops part of the prompt
   without any error, and a long prompt loses its system prompt and first passages. Lumen
   now sets the window explicitly (`OLLAMA_NUM_CTX`, default 8k) and logs a warning when a
-  request may not fit. Ollama's server log shows whether this happened: it writes
-  `truncating input prompt` when it cuts a prompt.
+  request may not fit. It did happen during these runs: Ollama's server log on that Mac
+  shows `truncating input prompt` 11 times. That is a lower bound, because the log does
+  not record the cuts made during generation, and it does not say which questions were
+  affected.
 - **Sampling noise.** Answers are sampled at temperature 0.2, and the 4B model also does
   the grading. Evals now fix the sampling seed, so the same passages give the same answer
   from run to run. The report checks this ("Repeatability") and gives the paired interval
