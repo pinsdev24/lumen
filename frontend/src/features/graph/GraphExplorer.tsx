@@ -20,32 +20,32 @@ function Swatch({ slot }: { slot: number }) {
 function EntityPanel({ id, onSelect }: { id: string; onSelect: (id: string) => void }) {
   const [{ data, fetching }] = useQuery({ query: EntityDetail, variables: { id } });
   const entity = data?.entity;
-  if (!entity) return <p className="text-sm text-muted">{fetching ? "Loading…" : "Entity not found."}</p>;
+  if (!entity) return <p className="text-[13px] text-muted">{fetching ? "Loading…" : "Entity not found."}</p>;
   return (
-    <div className="space-y-4 text-sm">
+    <div className="animate-enter space-y-5 text-[13px]">
       <div>
-        <div className="text-xs uppercase tracking-wide text-muted">{entity.type}</div>
-        <h3 className="text-base font-semibold">{entity.name}</h3>
+        <div className="font-mono text-[11px] tracking-wide text-faint uppercase">{entity.type}</div>
+        <h3 className="mt-0.5 text-[16px] font-semibold tracking-[-0.01em]">{entity.name}</h3>
         {entity.aliases.length > 0 && (
-          <p className="text-xs text-muted">Also: {entity.aliases.join(", ")}</p>
+          <p className="text-xs text-faint">Also: {entity.aliases.join(", ")}</p>
         )}
-        <p className="mt-1">{entity.description}</p>
-        <p className="mt-1 text-xs text-muted">{entity.mentions} mentions</p>
+        <p className="mt-2 leading-relaxed text-foreground/85">{entity.description}</p>
+        <p className="mt-1.5 font-mono text-[11px] text-faint">{entity.mentions} mentions</p>
       </div>
       {entity.relations.length > 0 && (
         <div>
-          <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Relations</h4>
+          <h4 className="mb-2 text-xs font-medium text-muted">Relations</h4>
           <ul className="space-y-1.5">
             {entity.relations.slice(0, 12).map((r) => (
               <li key={r.relation.id}>
                 <button
                   type="button"
                   onClick={() => onSelect(r.other.id)}
-                  className="font-medium text-accent hover:underline"
+                  className="font-medium text-accent underline-offset-2 hover:underline"
                 >
                   {r.direction === "OUTGOING" ? "→" : "←"} {r.other.name}
                 </button>
-                <span className="text-muted"> · {r.relation.description}</span>
+                <span className="text-faint"> · {r.relation.description}</span>
               </li>
             ))}
           </ul>
@@ -53,15 +53,15 @@ function EntityPanel({ id, onSelect }: { id: string; onSelect: (id: string) => v
       )}
       {entity.sourceChunks.length > 0 && (
         <div>
-          <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Source passages</h4>
+          <h4 className="mb-2 text-xs font-medium text-muted">Source passages</h4>
           <ul className="space-y-2">
             {entity.sourceChunks.slice(0, 4).map((c) => (
-              <li key={c.id} className="rounded-lg border border-border p-2 text-xs">
-                <div className="mb-0.5 text-muted">
+              <li key={c.id} className="rounded-xl bg-subtle/60 p-3 text-xs">
+                <div className="mb-1 text-faint">
                   p. {c.pageStart}
                   {c.headingPath.length > 0 ? ` · ${c.headingPath.join(" › ")}` : ""}
                 </div>
-                <div className="line-clamp-3">{c.text}</div>
+                <div className="line-clamp-3 leading-relaxed text-muted">{c.text}</div>
               </li>
             ))}
           </ul>
@@ -90,11 +90,11 @@ export function GraphExplorer({ documentId }: { documentId: string }) {
     };
   }, [graph, slots, community]);
 
-  if (error) return <p className="text-red-600">{error.message}</p>;
+  if (error) return <p className="text-[13px] text-danger">{error.message}</p>;
   if (!graph) return <p className="text-muted">{fetching ? "Loading the graph…" : "No graph."}</p>;
   if (graph.entities.length === 0) {
     return (
-      <p className="text-sm text-muted">
+      <p className="text-[13px] text-muted">
         {data?.document?.graphStatus === "BUILDING"
           ? "The graph is being built. Watch the Pipeline tab."
           : "This document has no knowledge graph yet."}
@@ -107,64 +107,64 @@ export function GraphExplorer({ documentId }: { documentId: string }) {
   const active = graph.communities.find((c) => c.id === community);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="min-w-0 space-y-2">
         <GraphCanvas nodes={nodes} links={links} selectedId={selected} onSelect={setSelected} height={620} />
-        <p className="text-xs text-muted">
+        <p className="text-xs text-faint">
           {graph.entities.length} entities · {graph.relations.length} relations · {fine.length} communities
           {coarse.length > 0 ? ` grouped into ${coarse.length} themes` : ""}. Scroll to zoom, drag to move,
           click an entity for its relations and sources.
         </p>
       </div>
-      <aside className="space-y-6">
+      <aside className="space-y-6 lg:sticky lg:top-20 lg:self-start">
         {selected ? (
           <div className="space-y-2">
-            <button type="button" onClick={() => setSelected(null)} className="text-xs text-muted hover:text-foreground">
+            <button type="button" onClick={() => setSelected(null)} className="text-xs text-muted transition-colors hover:text-foreground">
               ← Communities
             </button>
             <EntityPanel id={selected} onSelect={setSelected} />
           </div>
         ) : (
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold">Communities</h3>
+            <h3 className="flex items-center gap-2 text-[13px] font-medium">Communities <span className="font-mono text-xs font-normal text-faint">{fine.length}</span></h3>
             {active && (
-              <div className="space-y-2 rounded-xl border border-border p-3 text-sm">
+              <div key={active.id} className="animate-enter space-y-2.5 rounded-2xl bg-surface p-4 text-[13px] shadow-card">
                 <div className="flex items-center gap-2 font-medium">
                   <Swatch slot={slots.get(active.id) ?? -1} /> {active.title}
                 </div>
-                <p>{active.summary}</p>
+                <p className="leading-relaxed text-foreground/85">{active.summary}</p>
                 {active.findings.length > 0 && (
-                  <ul className="list-disc space-y-1 pl-4 text-xs">
+                  <ul className="list-disc space-y-1.5 pl-4 text-xs text-muted marker:text-faint">
                     {active.findings.map((f, i) => (
                       <li key={i}>
-                        <span className="font-medium">{f.summary}.</span> {f.explanation}
+                        <span className="font-medium text-foreground">{f.summary}.</span> {f.explanation}
                       </li>
                     ))}
                   </ul>
                 )}
-                <button type="button" onClick={() => setCommunity(null)} className="text-xs text-muted hover:text-foreground">
+                <button type="button" onClick={() => setCommunity(null)} className="text-xs text-muted transition-colors hover:text-foreground">
                   Show the whole graph
                 </button>
               </div>
             )}
-            <ul className="space-y-1">
+            <ul className="-mx-2 space-y-0.5">
               {fine.map((c) => (
                 <li key={c.id}>
                   <button
                     type="button"
                     onClick={() => setCommunity(c.id === community ? null : c.id)}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-border/40 ${
-                      c.id === community ? "bg-border/50" : ""
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors ${
+                      c.id === community ? "bg-subtle text-foreground" : "text-muted hover:bg-subtle/70 hover:text-foreground"
                     }`}
                   >
                     <Swatch slot={slots.get(c.id) ?? -1} />
                     <span className="min-w-0 flex-1 truncate">{c.title}</span>
-                    <span className="text-xs tabular-nums text-muted">{c.size}</span>
+                    <span className="font-mono text-[11px] tabular-nums text-faint">{c.size}</span>
                   </button>
                 </li>
               ))}
             </ul>
-            {fine.length > 8 && <p className="text-xs text-muted">Gray: smaller communities.</p>}
+            {fine.length > 8 && <p className="text-xs text-faint">Gray: smaller communities.</p>}
           </div>
         )}
       </aside>

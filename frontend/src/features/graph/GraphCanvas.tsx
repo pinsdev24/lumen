@@ -107,10 +107,13 @@ export function GraphCanvas({ nodes, links, selectedId = null, onSelect, height 
     if (!ctx) return;
     const s = state.current;
     const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const ink = dark ? "#f5f5f4" : "#1c1917";
-    const muted = dark ? "rgba(168,162,158,0.35)" : "rgba(120,113,108,0.28)";
-    const accent = dark ? "#818cf8" : "#4f46e5";
-    const surface = dark ? "#0c0a09" : "#fafaf9";
+    // Read the design tokens so the canvas always matches the page around it.
+    const tokens = getComputedStyle(canvas);
+    const token = (name: string, fallback: string) => tokens.getPropertyValue(name).trim() || fallback;
+    const ink = token("--foreground", dark ? "#ededeb" : "#1b1b1a");
+    const muted = dark ? "rgba(155,154,149,0.3)" : "rgba(107,106,102,0.24)";
+    const accent = token("--accent", dark ? "#8d8ef4" : "#5b5bd6");
+    const surface = token("--surface", dark ? "#141414" : "#ffffff");
 
     const previous = new Map(s.nodes.map((n) => [n.id, n]));
     const structure = latest.current;
@@ -362,7 +365,7 @@ export function GraphCanvas({ nodes, links, selectedId = null, onSelect, height 
     <canvas
       ref={canvasRef}
       style={{ height, width: "100%", cursor: "grab", touchAction: "none" }}
-      className="block rounded-xl border border-border"
+      className="block rounded-2xl bg-surface bg-[radial-gradient(var(--border-strong)_0.75px,transparent_0.75px)] bg-[size:16px_16px] shadow-card"
       role="img"
       aria-label={`Knowledge graph with ${nodes.length} entities and ${links.length} relations`}
     />

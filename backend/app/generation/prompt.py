@@ -63,10 +63,23 @@ class CitationCheck:
     invalid: list[int]  # numbers that match no passage
 
 
+def strip_reasoning(answer: str) -> str:
+    """The answer without a reasoning model's <think> block. Some models and Ollama
+    versions stream their thinking even with think=false; the opening tag is often
+    added by the chat template, so only the closing one reaches us."""
+    if "</think>" in answer:
+        return answer.rsplit("</think>", 1)[1]
+    if "<think>" in answer:
+        return answer.split("<think>", 1)[0]  # thinking that never finished
+    return answer
+
+
 def check_citations(answer: str, passage_count: int) -> CitationCheck:
+    """Citations in the answer itself: passages the model only mentioned while
+    reasoning are not counted as cited."""
     cited: list[int] = []
     invalid: list[int] = []
-    for match in _CITATION.finditer(answer):
+    for match in _CITATION.finditer(strip_reasoning(answer)):
         for part in re.split(r"[,;]", match.group(1)):
             number = int(part)
             bucket = cited if 1 <= number <= passage_count else invalid

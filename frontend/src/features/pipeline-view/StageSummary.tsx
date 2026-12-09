@@ -5,10 +5,20 @@ type Outline = { text: string; level: number; page: number }[];
 type ChunkStats = { chunks: number; avg_tokens: number; max_tokens: number };
 
 function Stat({ label, value }: { label: string; value: string | number }) {
+  // Names (a model, index types) read better small and monospaced than as big figures.
+  const word = typeof value === "string" && !/^[\d.,\s]+$/.test(value);
   return (
     <div>
-      <div className="text-lg font-semibold tabular-nums">{value}</div>
-      <div className="text-xs text-muted">{label}</div>
+      <div
+        className={
+          word
+            ? "flex h-[22px] items-end font-mono text-[13px] leading-tight"
+            : "text-[17px] leading-tight font-semibold tracking-[-0.01em] tabular-nums"
+        }
+      >
+        {value}
+      </div>
+      <div className="mt-0.5 text-xs text-faint">{label}</div>
     </div>
   );
 }
@@ -25,10 +35,10 @@ export function StageSummary({ stage, summary }: { stage: Stage; summary: Summar
             <Stat label="headings" value={Number(summary.headings)} />
           </div>
           {outline.length > 0 && (
-            <ul className="space-y-0.5 text-sm">
+            <ul className="space-y-1 text-[13px]">
               {outline.map((h, i) => (
                 <li key={i} style={{ paddingLeft: `${(h.level - 1) * 12}px` }} className="truncate">
-                  <span className="text-muted">p.{h.page}</span> {h.text}
+                  <span className="mr-2 inline-block w-6 font-mono text-[11px] text-faint">p.{h.page}</span>{h.text}
                 </li>
               ))}
             </ul>
@@ -44,8 +54,8 @@ export function StageSummary({ stage, summary }: { stage: Stage; summary: Summar
       return (
         <div className="grid grid-cols-2 gap-4">
           {strategies.map(([name, stats]) => (
-            <div key={name} className="rounded-lg border border-border p-3">
-              <div className="mb-2 text-sm font-medium">{name}</div>
+            <div key={name} className="rounded-xl bg-subtle/60 p-3">
+              <div className="mb-2 text-xs font-medium text-muted">{name}</div>
               <div className="flex gap-5">
                 <Stat label="chunks" value={stats.chunks} />
                 <Stat label="avg tokens" value={stats.avg_tokens} />
@@ -87,13 +97,13 @@ export function StageSummary({ stage, summary }: { stage: Stage; summary: Summar
           {types.length > 0 && (
             <div className="flex flex-wrap gap-1.5 text-xs">
               {types.map(([t, n]) => (
-                <span key={t} className="rounded-full bg-border/60 px-2 py-0.5">
-                  {t} <span className="text-muted">{n}</span>
+                <span key={t} className="rounded-md bg-subtle px-1.5 py-0.5 text-muted">
+                  {t.toLowerCase()} <span className="font-mono text-faint">{n}</span>
                 </span>
               ))}
             </div>
           )}
-          <p className="text-xs text-muted">
+          <p className="font-mono text-[11px] text-faint">
             {String(summary.model)}
             {tokens ? ` · ${tokens.input.toLocaleString()} in, ${tokens.output.toLocaleString()} out tokens` : ""}
           </p>
@@ -110,11 +120,12 @@ export function StageSummary({ stage, summary }: { stage: Stage; summary: Summar
             <Stat label="relations" value={Number(summary.relations)} />
           </div>
           {merges.length > 0 && (
-            <ul className="space-y-0.5 text-xs">
+            <ul className="space-y-1 text-xs">
               {merges.slice(0, 5).map((m, i) => (
                 <li key={i} className="truncate">
-                  <span className="text-muted">{m.merged}</span> → {m.kept}{" "}
-                  <span className="text-muted">({m.reason})</span>
+                  <span className="text-faint line-through decoration-faint/50">{m.merged}</span>{" "}
+                  <span className="text-faint">→</span> {m.kept}{" "}
+                  <span className="text-faint">· {m.reason}</span>
                 </li>
               ))}
             </ul>
@@ -138,10 +149,10 @@ export function StageSummary({ stage, summary }: { stage: Stage; summary: Summar
       return (
         <div className="space-y-2">
           <Stat label="community reports" value={Number(summary.reports)} />
-          <ul className="space-y-0.5 text-xs">
+          <ul className="space-y-1 text-xs">
             {titles.map((t, i) => (
               <li key={i} className="truncate">
-                {t.title} <span className="text-muted">({t.size} entities)</span>
+                {t.title} <span className="text-faint">· {t.size} entities</span>
               </li>
             ))}
           </ul>

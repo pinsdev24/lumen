@@ -14,6 +14,16 @@ type AnswerPath {
   notes: String!
 }
 
+type ChatModel {
+  provider: String!
+  model: String!
+
+  """
+  Whether the model can think before answering, so the reader can turn reasoning on per question.
+  """
+  reasoning: Boolean!
+}
+
 type Chunk {
   id: ID!
   strategy: ChunkStrategy!
@@ -184,12 +194,12 @@ type Mutation {
   """
   Ask a question about a processed document. AUTO lets the router pick the mode. The answer streams through the questionEvents subscription.
   """
-  askQuestion(documentId: ID!, question: String!, strategy: ChunkStrategy! = STRUCTURE, mode: AnswerMode! = AUTO): Question!
+  askQuestion(documentId: ID!, question: String!, strategy: ChunkStrategy! = STRUCTURE, mode: AnswerMode! = AUTO, reasoning: Boolean! = false): Question!
 
   """
   Ask one question in 2 to 4 modes side by side. Each answer streams through its own questionEvents subscription.
   """
-  compareQuestion(documentId: ID!, question: String!, modes: [AnswerMode!]!, strategy: ChunkStrategy! = STRUCTURE): Comparison!
+  compareQuestion(documentId: ID!, question: String!, modes: [AnswerMode!]!, strategy: ChunkStrategy! = STRUCTURE, reasoning: Boolean! = false): Comparison!
 }
 
 type PathCommunity {
@@ -260,6 +270,9 @@ type Query {
   """Status of the API and every dependency it needs."""
   health: Health!
 
+  """The model that writes answers, and whether it can think first."""
+  chatModel: ChatModel!
+
   """Pipeline stages in the order the worker runs them."""
   pipelineStages: [Stage!]!
 }
@@ -273,6 +286,9 @@ type Question {
   """The mode used; AUTO until the router has chosen."""
   mode: AnswerMode!
   route: Route
+
+  """Whether the reader asked the model to think before answering."""
+  reasoning: Boolean!
 
   """Shared by the questions of one comparison."""
   comparisonId: ID

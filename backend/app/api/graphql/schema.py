@@ -5,6 +5,7 @@ from importlib.metadata import PackageNotFoundError, version
 import strawberry
 from strawberry.types import Info
 
+from app.api.graphql.chat import ChatModelInfo, chat_model_info
 from app.api.graphql.context import Context
 from app.api.graphql.documents import (
     DocumentType,
@@ -62,6 +63,10 @@ class Query:
             services=[ServiceHealthType.from_domain(r) for r in results],
         )
 
+    @strawberry.field(description="The model that writes answers, and whether it can think first.")
+    async def chat_model(self, info: Info[Context, None]) -> ChatModelInfo:
+        return await chat_model_info(info.context.resources.settings)
+
     @strawberry.field(description="Pipeline stages in the order the worker runs them.")
     def pipeline_stages(self) -> list[StageEnum]:  # type: ignore[valid-type]
         return list(PIPELINE_ORDER)
@@ -108,6 +113,7 @@ class Mutation:
         question: str,
         strategy: ChunkStrategyEnum = ChunkStrategy.STRUCTURE,  # type: ignore[valid-type]
         mode: AnswerModeEnum = AnswerMode.AUTO,  # type: ignore[valid-type]
+        reasoning: bool = False,
     ) -> QuestionType:
         resources = info.context.resources
         if resources.queue is None:
@@ -122,6 +128,7 @@ class Mutation:
                     question,
                     strategy,
                     mode,
+                    reasoning,
                 )
             except InvalidQuestion as exc:
                 raise ValueError(str(exc)) from exc
@@ -139,6 +146,7 @@ class Mutation:
         question: str,
         modes: list[AnswerModeEnum],  # type: ignore[valid-type]
         strategy: ChunkStrategyEnum = ChunkStrategy.STRUCTURE,  # type: ignore[valid-type]
+        reasoning: bool = False,
     ) -> ComparisonType:
         resources = info.context.resources
         if resources.queue is None:
@@ -153,6 +161,7 @@ class Mutation:
                     question,
                     list(modes),
                     strategy,
+                    reasoning,
                 )
             except InvalidQuestion as exc:
                 raise ValueError(str(exc)) from exc

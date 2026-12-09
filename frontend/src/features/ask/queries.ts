@@ -6,6 +6,7 @@ export const QuestionFields = graphql(`
     text
     strategy
     mode
+    reasoning
     comparisonId
     route {
       requested
@@ -120,8 +121,15 @@ export const AskQuestion = graphql(`
     $question: String!
     $strategy: ChunkStrategy!
     $mode: AnswerMode!
+    $reasoning: Boolean!
   ) {
-    askQuestion(documentId: $documentId, question: $question, strategy: $strategy, mode: $mode) {
+    askQuestion(
+      documentId: $documentId
+      question: $question
+      strategy: $strategy
+      mode: $mode
+      reasoning: $reasoning
+    ) {
       id
       text
       status
@@ -145,6 +153,16 @@ export const QuestionHistory = graphql(`
         status
         createdAt
       }
+    }
+  }
+`);
+
+export const ChatModelQuery = graphql(`
+  query ChatModel {
+    chatModel {
+      provider
+      model
+      reasoning
     }
   }
 `);

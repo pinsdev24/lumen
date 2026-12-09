@@ -33,8 +33,17 @@ class OpenAICompatibleChat:
             transport=transport,
         )
 
+    async def supports_reasoning(self) -> bool:
+        # Not wired for this provider yet: Lumen asks it for plain answers.
+        return False
+
     async def stream(
-        self, system: str, messages: Sequence[ChatMessage], *, max_tokens: int
+        self,
+        system: str,
+        messages: Sequence[ChatMessage],
+        *,
+        max_tokens: int,
+        reasoning: bool = False,
     ) -> AsyncIterator[str | Usage]:
         body = {
             "model": self.model,

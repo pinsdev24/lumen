@@ -9,6 +9,7 @@ from typing import Any
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    Boolean,
     Computed,
     DateTime,
     Enum,
@@ -17,6 +18,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    false,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
@@ -193,6 +195,8 @@ class Question(Base):
     )
     # The router's decision: requested mode, chosen mode, question type, reason, signals.
     route: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    # Whether the reader asked the model to think first (only used when it can).
+    reasoning: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Questions asked together in compare mode share this id.
     comparison_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
     status: Mapped[QuestionStatus] = mapped_column(

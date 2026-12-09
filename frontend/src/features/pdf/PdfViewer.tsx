@@ -2,6 +2,7 @@
 
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight } from "@/components/ui/icons";
 
 export type Highlight = { page: number; x0: number; top: number; x1: number; bottom: number };
 
@@ -88,39 +89,41 @@ export function PdfViewer({ url, page, onPageChange, highlights }: Props) {
   }, [highlights, page, scale]);
 
   const pages = doc?.numPages ?? 0;
+  const nav =
+    "flex h-6 w-6 items-center justify-center rounded-md text-muted transition-colors hover:bg-subtle hover:text-foreground active:scale-90 disabled:pointer-events-none disabled:opacity-30";
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-xl border border-border bg-background">
-      <div className="flex items-center gap-2 border-b border-border px-3 py-2 text-sm">
-        <button
-          type="button"
-          onClick={() => onPageChange(page - 1)}
-          disabled={page <= 1}
-          className="rounded px-2 py-0.5 hover:bg-border disabled:opacity-30"
-          aria-label="Previous page"
-        >
-          ‹
+    <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-surface shadow-card">
+      <div className="flex h-10 items-center gap-1 border-b border-border px-2 text-[13px]">
+        <button type="button" onClick={() => onPageChange(page - 1)} disabled={page <= 1} className={nav} aria-label="Previous page">
+          <ChevronLeft className="h-3.5 w-3.5" />
         </button>
-        <span className="tabular-nums text-muted">
-          Page {page}
-          {pages ? ` of ${pages}` : ""}
+        <span className="min-w-[3.5rem] text-center font-mono text-xs tabular-nums text-muted">
+          {page}
+          <span className="text-faint"> / {pages || "–"}</span>
         </span>
         <button
           type="button"
           onClick={() => onPageChange(page + 1)}
           disabled={!pages || page >= pages}
-          className="rounded px-2 py-0.5 hover:bg-border disabled:opacity-30"
+          className={nav}
           aria-label="Next page"
         >
-          ›
+          <ChevronRight className="h-3.5 w-3.5" />
         </button>
         {marks.length > 0 && (
-          <span className="ml-auto text-xs text-accent">cited passage highlighted</span>
+          <span key={`${page}-${marks.length}`} className="ml-auto flex animate-fade items-center gap-1.5 pr-1.5 text-xs text-muted">
+            <span className="h-2 w-2 rounded-[3px] bg-[var(--highlight)] ring-1 ring-warning/50" />
+            Cited passage
+          </span>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-auto bg-stone-200/60 p-3 dark:bg-stone-900">
-        <div ref={frameRef} className="relative mx-auto w-full bg-white shadow-sm">
+      <div className="min-h-0 flex-1 overflow-auto bg-subtle/70 p-4">
+        <div
+          ref={frameRef}
+          className="relative mx-auto w-full overflow-hidden rounded-[3px] bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.04),0_2px_8px_-2px_rgb(0_0_0/0.12)]"
+        >
           {error ? (
-            <p className="p-6 text-sm text-red-600">{error}</p>
+            <p className="p-6 text-[13px] text-danger">{error}</p>
           ) : (
             <canvas ref={canvasRef} className="block" />
           )}
@@ -129,12 +132,13 @@ export function PdfViewer({ url, page, onPageChange, highlights }: Props) {
               <div
                 key={`${h.x0}-${h.top}-${i}`}
                 ref={i === 0 ? firstMarkRef : undefined}
-                className="pointer-events-none absolute rounded-sm bg-amber-300/40 ring-1 ring-amber-500/70"
+                className="pointer-events-none absolute animate-fade rounded-[2px] bg-[var(--highlight)] mix-blend-multiply"
                 style={{
                   left: h.x0 * scale - 2,
-                  top: h.top * scale - 2,
+                  top: h.top * scale - 1,
                   width: (h.x1 - h.x0) * scale + 4,
-                  height: (h.bottom - h.top) * scale + 4,
+                  height: (h.bottom - h.top) * scale + 2,
+                  animationDelay: `${i * 40}ms`,
                 }}
               />
             ))}

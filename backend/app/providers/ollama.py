@@ -2,6 +2,7 @@
 
 import json
 import logging
+import time
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
@@ -15,6 +16,31 @@ logger = logging.getLogger(__name__)
 # Tokens kept free for a reply when checking that a prompt fits the window. Answers are
 # usually a few hundred tokens.
 REPLY_RESERVE = 1024
+# How long a model's capabilities are trusted before asking Ollama again: a model pulled
+# or replaced while Lumen runs is picked up within a minute.
+CAPABILITY_TTL_SECONDS = 60.0
+_thinking_cache: dict[tuple[str, str], tuple[bool, float]] = {}
+
+
+async def ollama_supports_thinking(
+    base_url: str, model: str, *, transport: httpx.AsyncBaseTransport | None = None
+) -> bool:
+    """Whether an Ollama model can think (POST /api/show lists "thinking" in its
+    capabilities). An unreachable server or unknown model counts as no, uncached."""
+    key = (base_url, model)
+    cached = _thinking_cache.get(key)
+    if cached and cached[1] > time.monotonic():
+        return cached[0]
+    try:
+        async with httpx.AsyncClient(base_url=base_url, timeout=5.0, transport=transport) as client:
+            response = await client.post("/api/show", json={"model": model})
+    except httpx.HTTPError:
+        return False
+    if response.status_code >= 400:
+        return False
+    capable = "thinking" in (response.json().get("capabilities") or [])
+    _thinking_cache[key] = (capable, time.monotonic() + CAPABILITY_TTL_SECONDS)
+    return capable
 
 
 class OllamaEmbedder:
@@ -87,7 +113,12 @@ class OllamaChat:
         self.seed = seed
         # Sent with every request so Ollama never falls back to a smaller default window.
         self.num_ctx = num_ctx
+        self._base_url = base_url
+        self._transport = transport
         self._client = httpx.AsyncClient(base_url=base_url, timeout=timeout, transport=transport)
+
+    async def supports_reasoning(self) -> bool:
+        return await ollama_supports_thinking(self._base_url, self.model, transport=self._transport)
 
     def _options(self, temperature: float, max_tokens: int) -> dict[str, Any]:
         options: dict[str, Any] = {"temperature": temperature, "num_predict": max_tokens}
@@ -115,7 +146,12 @@ class OllamaChat:
             )
 
     async def stream(
-        self, system: str, messages: Sequence[ChatMessage], *, max_tokens: int
+        self,
+        system: str,
+        messages: Sequence[ChatMessage],
+        *,
+        max_tokens: int,
+        reasoning: bool = False,
     ) -> AsyncIterator[str | Usage]:
         self._check_window(system, messages, REPLY_RESERVE)
         body = {
@@ -123,9 +159,9 @@ class OllamaChat:
             "messages": [{"role": "system", "content": system}]
             + [{"role": m.role, "content": m.content} for m in messages],
             "stream": True,
-            # Reasoning models (qwen3, deepseek-r1) would otherwise stream their
-            # thinking into the answer.
-            "think": False,
+            # Thinking arrives in its own field when asked for; without it, reasoning
+            # models (qwen3, deepseek-r1) would otherwise stream thinking into the answer.
+            "think": reasoning,
             "options": self._options(self.temperature, max_tokens),
         }
         try:
@@ -137,15 +173,29 @@ class OllamaChat:
                 if response.status_code >= 400:
                     await response.aread()
                     raise ChatError(f"Ollama returned {response.status_code}: {response.text}")
+                thinking = False
                 async for line in response.aiter_lines():
                     if not line.strip():
                         continue
                     chunk = json.loads(line)
                     if error := chunk.get("error"):
                         raise ChatError(f"Ollama: {error}")
-                    if content := chunk.get("message", {}).get("content"):
+                    message = chunk.get("message", {})
+                    # Thinking is wrapped in <think> tags in the one answer stream, the
+                    # form the UI folds away and citation checks skip.
+                    if thought := message.get("thinking"):
+                        if not thinking:
+                            thinking = True
+                            yield "<think>"
+                        yield thought
+                    if content := message.get("content"):
+                        if thinking:
+                            thinking = False
+                            yield "</think>\n\n"
                         yield content
                     if chunk.get("done"):
+                        if thinking:
+                            yield "</think>"
                         yield Usage(
                             input_tokens=int(chunk.get("prompt_eval_count", 0)),
                             output_tokens=int(chunk.get("eval_count", 0)),

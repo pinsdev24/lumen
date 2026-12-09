@@ -4,12 +4,20 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "urql";
 import type { AnswerMode } from "@/graphql/generated/graphql";
+import { Button } from "@/components/ui/Button";
+import { AutoTextarea } from "@/components/ui/AutoTextarea";
+import { cx } from "@/components/ui/cx";
+import { ArrowUpRight, Check } from "@/components/ui/icons";
+import { ReasoningToggle } from "@/components/ui/ReasoningToggle";
+import { SectionHeader, SkeletonLines } from "@/components/ui/Section";
+import { StatusDot } from "@/components/ui/StatusDot";
 import { Answer } from "@/features/ask/Answer";
 import { MODE_LABEL, MODES } from "@/features/ask/modes";
 import { RouteCard } from "@/features/ask/RouteCard";
 import { isActive, type AnswerState, type Candidate, type QuestionData } from "@/features/ask/state";
 import { useQuestion } from "@/features/ask/useQuestion";
 import { bestIndex, columnMetrics, type ColumnMetrics } from "./metrics";
+import { ChatModelQuery } from "@/features/ask/queries";
 import { CompareQuestion, ComparisonQuery } from "./queries";
 
 const SUGGESTIONS = [
@@ -30,6 +38,9 @@ export function ComparePanel({ documentId, graphReady }: { documentId: string; g
   const [text, setText] = useState("");
   const [modes, setModes] = useState<AnswerMode[]>(DEFAULT_MODES);
   const [error, setError] = useState<string | null>(null);
+  const [reasoning, setReasoning] = useState(false);
+  const [{ data: chat }] = useQuery({ query: ChatModelQuery });
+  const canReason = chat?.chatModel.reasoning ?? false;
   const [{ fetching }, compare] = useMutation(CompareQuestion);
   const [{ data }] = useQuery({
     query: ComparisonQuery,
@@ -54,7 +65,13 @@ export function ComparePanel({ documentId, graphReady }: { documentId: string; g
     if (!question.trim()) return;
     setError(null);
     const ordered = MODES.map((m) => m.value).filter((m) => modes.includes(m));
-    const result = await compare({ documentId, question, modes: ordered, strategy: "STRUCTURE" });
+    const result = await compare({
+      documentId,
+      question,
+      modes: ordered,
+      strategy: "STRUCTURE",
+      reasoning: canReason && reasoning,
+    });
     if (result.error) {
       setError(result.error.graphQLErrors[0]?.message ?? result.error.message);
       return;
@@ -70,7 +87,7 @@ export function ComparePanel({ documentId, graphReady }: { documentId: string; g
 
   if (!graphReady) {
     return (
-      <p className="text-sm text-muted">
+      <p className="max-w-lg text-[13px] leading-relaxed text-muted">
         Compare mode runs vector and graph strategies side by side, so it needs the knowledge graph. It
         becomes available when the graph stages finish.
       </p>
@@ -78,51 +95,76 @@ export function ComparePanel({ documentId, graphReady }: { documentId: string; g
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <form onSubmit={submit} className="space-y-2">
-        <div className="flex gap-2">
-          <input
+        <div className="rounded-2xl bg-surface shadow-card transition-shadow duration-200 focus-within:shadow-raised">
+          <AutoTextarea
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={setText}
             placeholder="Ask one question, answered by each strategy side by side"
             maxLength={1000}
-            className="min-w-0 flex-1 rounded-lg border border-border bg-transparent px-3 py-2 outline-none focus:border-accent"
+            aria-label="Question to compare"
+            className="w-full bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-6 outline-none placeholder:text-faint focus-visible:outline-none"
           />
-          <button
-            type="submit"
-            disabled={fetching || !text.trim() || modes.length < 2}
-            className="rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background disabled:opacity-40"
-          >
-            Compare
-          </button>
-        </div>
-        <fieldset className="flex flex-wrap items-center gap-2 text-xs">
-          <legend className="sr-only">Strategies to compare (2 to 4)</legend>
-          <span className="text-muted">Compare 2 to 4:</span>
-          {MODES.map((m) => (
-            <label
-              key={m.value}
-              title={m.hint}
-              className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 ${
-                modes.includes(m.value) ? "border-foreground text-foreground" : "border-border text-muted"
-              }`}
-            >
-              <input
-                type="checkbox"
-                checked={modes.includes(m.value)}
-                onChange={() => toggle(m.value)}
-                className="accent-current"
+          <div className="flex flex-wrap items-center gap-1.5 px-2.5 pt-3 pb-2.5">
+            <fieldset className="flex flex-wrap items-center gap-1.5">
+              <legend className="sr-only">Strategies to compare (2 to 4)</legend>
+              {MODES.map((m) => {
+                const on = modes.includes(m.value);
+                return (
+                  <label
+                    key={m.value}
+                    title={m.hint}
+                    className={cx(
+                      "flex h-6 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-all duration-150 select-none active:scale-95",
+                      "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent/50",
+                      on ? "bg-foreground text-background" : "bg-subtle text-muted hover:text-foreground",
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() => toggle(m.value)}
+                      className="sr-only"
+                    />
+                    <Check
+                      className={cx(
+                        "h-3 w-3 transition-all duration-200",
+                        on ? "w-3 opacity-100" : "-ml-1.5 w-0 opacity-0",
+                      )}
+                      strokeWidth={2}
+                    />
+                    {m.label}
+                  </label>
+                );
+              })}
+            </fieldset>
+            <span className="ml-1 text-[11px] text-faint">{modes.length} of 2–4</span>
+            {canReason && (
+              <ReasoningToggle
+                size="sm"
+                on={reasoning}
+                onChange={setReasoning}
+                model={chat?.chatModel.model}
               />
-              {m.label}
-            </label>
-          ))}
-        </fieldset>
-        {error && <p className="text-sm text-red-600">{error}</p>}
+            )}
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              disabled={fetching || !text.trim() || modes.length < 2}
+              className="ml-auto"
+            >
+              Compare
+            </Button>
+          </div>
+        </div>
+        {error && <p className="px-1 text-[13px] text-danger">{error}</p>}
       </form>
 
       {!comparisonId && (
-        <div className="space-y-2">
-          <p className="text-sm text-muted">
+        <div className="space-y-2.5">
+          <p className="text-xs text-faint">
             Each strategy answers in its own job, so latency and tokens are measured independently. Try:
           </p>
           <div className="flex flex-wrap gap-2">
@@ -131,9 +173,10 @@ export function ComparePanel({ documentId, graphReady }: { documentId: string; g
                 key={s}
                 type="button"
                 onClick={() => submit(null, s)}
-                className="rounded-lg border border-border px-3 py-1.5 text-sm hover:border-accent"
+                className="group inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-[13px] text-muted shadow-card transition-all duration-150 hover:text-foreground hover:shadow-raised active:scale-[0.98]"
               >
                 {s}
+                <ArrowUpRight className="h-3 w-3 text-faint transition-transform duration-200 group-hover:translate-x-px group-hover:-translate-y-px group-hover:text-foreground" />
               </button>
             ))}
           </div>
@@ -141,10 +184,12 @@ export function ComparePanel({ documentId, graphReady }: { documentId: string; g
       )}
 
       {comparison && (
-        <>
-          <h2 className="text-lg font-semibold">{comparison.questions[0]?.text}</h2>
-          <Columns key={comparison.id} columns={columns} />
-        </>
+        <div key={comparison.id} className="animate-enter space-y-4">
+          <h2 className="text-[17px] leading-snug font-semibold tracking-[-0.015em]">
+            {comparison.questions[0]?.text}
+          </h2>
+          <Columns columns={columns} />
+        </div>
       )}
     </div>
   );
@@ -162,10 +207,12 @@ function Columns({ columns }: { columns: Column[] }) {
   const done = states.every((s) => s && !isActive(s.status));
   const questions = states.map((s) => s?.question ?? null);
   return (
-    <div className="space-y-6">
-      <div className={`grid gap-4 ${columns.length >= 3 ? "lg:grid-cols-3" : "lg:grid-cols-2"} ${columns.length === 4 ? "xl:grid-cols-4" : ""}`}>
+    <div className="space-y-8">
+      <div
+        className={`grid gap-3 ${columns.length >= 3 ? "lg:grid-cols-3" : "lg:grid-cols-2"} ${columns.length === 4 ? "xl:grid-cols-4" : ""}`}
+      >
         {columns.map((column, i) => (
-          <CompareColumn key={column.id} column={column} state={states[i]} />
+          <CompareColumn key={column.id} column={column} state={states[i]} index={i} />
         ))}
       </div>
       {done && questions.every((q): q is QuestionData => q !== null) && (
@@ -175,26 +222,45 @@ function Columns({ columns }: { columns: Column[] }) {
   );
 }
 
-function CompareColumn({ column, state }: { column: Column; state: AnswerState | null }) {
+function CompareColumn({
+  column,
+  state,
+  index,
+}: {
+  column: Column;
+  state: AnswerState | null;
+  index: number;
+}) {
   const [picked, setPicked] = useState<Candidate | null>(null);
   const question = state?.question ?? null;
   const streaming = state !== null && isActive(state.status);
   const chosen = question && column.requested === "AUTO" && question.mode !== "AUTO" ? question.mode : null;
   return (
-    <article className="min-w-0 space-y-3 rounded-xl border border-border p-4">
-      <header className="space-y-0.5">
-        <h3 className="font-semibold">
+    <article
+      className="flex min-w-0 animate-enter flex-col gap-4 rounded-2xl bg-surface p-5 shadow-card"
+      style={{ animationDelay: `${index * 60}ms` }}
+    >
+      <header className="space-y-1">
+        <h3 className="flex items-center gap-1.5 text-[14px] font-semibold">
           {MODE_LABEL[column.requested]}
-          {chosen && <span className="font-normal text-muted"> → {MODE_LABEL[chosen]}</span>}
+          {chosen && <span className="font-normal text-faint">→ {MODE_LABEL[chosen]}</span>}
         </h3>
-        <p className="text-xs text-muted">{streaming ? state?.step || "Waiting for a worker" : question?.model ?? ""}</p>
+        <p className="flex items-center gap-1.5 text-xs text-faint">
+          {streaming ? (
+            <StatusDot
+              tone="accent"
+              pulse
+              label={state?.step || "Waiting for a worker"}
+              className="text-xs"
+            />
+          ) : (
+            <span className="font-mono">{question?.model ?? ""}</span>
+          )}
+        </p>
       </header>
       {question && column.requested === "AUTO" && <RouteCard question={question} />}
       {!state || (streaming && !state.answer) ? (
-        <div className="space-y-2" aria-label="Loading">
-          <div className="h-3 w-3/4 animate-pulse rounded bg-border" />
-          <div className="h-3 w-2/3 animate-pulse rounded bg-border" />
-        </div>
+        <SkeletonLines />
       ) : (
         <Answer
           answer={state.answer}
@@ -204,14 +270,17 @@ function CompareColumn({ column, state }: { column: Column; state: AnswerState |
           onCite={(c) => setPicked((p) => (p?.chunkId === c.chunkId ? null : c))}
         />
       )}
-      {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
+      {state?.error && <p className="text-[13px] text-danger">{state.error}</p>}
       {picked && (
-        <blockquote className="space-y-1 rounded-lg bg-border/30 px-3 py-2 text-xs">
-          <div className="text-muted">
-            [{picked.passageNumber}] p. {picked.pageStart}
+        <blockquote
+          key={picked.chunkId}
+          className="mt-auto animate-enter space-y-1 rounded-xl bg-subtle/70 px-3.5 py-3 text-xs"
+        >
+          <div className="text-faint">
+            <span className="font-mono text-accent">{picked.passageNumber}</span> · p. {picked.pageStart}
             {picked.headingPath.length > 0 && ` · ${picked.headingPath.join(" › ")}`}
           </div>
-          <p className="line-clamp-6">{picked.text}</p>
+          <p className="line-clamp-6 leading-relaxed text-muted">{picked.text}</p>
         </blockquote>
       )}
     </article>
@@ -233,7 +302,10 @@ function formatMs(ms: number): string {
  * row is marked in bold (lower is better there); counts are shown plain. */
 function Summary({ columns, questions }: { columns: Column[]; questions: QuestionData[] }) {
   const metrics: ColumnMetrics[] = questions.map((q, i) =>
-    columnMetrics(q, questions.filter((_, j) => j !== i)),
+    columnMetrics(
+      q,
+      questions.filter((_, j) => j !== i),
+    ),
   );
   const pick = (key: keyof ColumnMetrics) => metrics.map((m) => m[key]);
   const count = (v: number) => v.toLocaleString();
@@ -249,17 +321,19 @@ function Summary({ columns, questions }: { columns: Column[]; questions: Questio
     { label: "Passages shared with another answer", values: pick("shared"), format: count },
   ];
   return (
-    <section className="space-y-2">
-      <h3 className="text-sm font-semibold">Side by side</h3>
-      <div className="overflow-x-auto rounded-xl border border-border">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-border/40 text-xs text-muted">
+    <section className="animate-enter">
+      <SectionHeader title="Side by side" />
+      <div className="overflow-x-auto rounded-2xl bg-surface shadow-card">
+        <table className="w-full text-left text-[13px]">
+          <thead className="text-xs text-faint">
             <tr>
-              <th className="px-3 py-2 font-medium">Metric</th>
+              <th className="px-4 py-2.5 font-medium">Metric</th>
               {columns.map((c, i) => (
-                <th key={c.id} className="px-3 py-2 text-right font-medium">
+                <th key={c.id} className="px-4 py-2.5 text-right font-medium">
                   {MODE_LABEL[c.requested]}
-                  {c.requested === "AUTO" && questions[i].mode !== "AUTO" && ` → ${MODE_LABEL[questions[i].mode]}`}
+                  {c.requested === "AUTO" &&
+                    questions[i].mode !== "AUTO" &&
+                    ` → ${MODE_LABEL[questions[i].mode]}`}
                 </th>
               ))}
             </tr>
@@ -268,10 +342,21 @@ function Summary({ columns, questions }: { columns: Column[]; questions: Questio
             {rows.map((row) => {
               const best = row.lowerIsBetter ? bestIndex(row.values) : -1;
               return (
-                <tr key={row.label} className="border-t border-border">
-                  <th scope="row" className="px-3 py-2 text-left font-normal text-muted">{row.label}</th>
+                <tr key={row.label} className="border-t border-border transition-colors hover:bg-subtle/50">
+                  <th scope="row" className="px-4 py-2.5 text-left font-normal text-muted">
+                    {row.label}
+                  </th>
                   {row.values.map((v, i) => (
-                    <td key={columns[i].id} className={`px-3 py-2 text-right tabular-nums ${i === best ? "font-semibold" : ""}`}>
+                    <td
+                      key={columns[i].id}
+                      className={cx(
+                        "px-4 py-2.5 text-right font-mono text-xs tabular-nums",
+                        i === best ? "font-semibold text-foreground" : "text-muted",
+                      )}
+                    >
+                      {i === best && (
+                        <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-success align-middle" />
+                      )}
                       {v == null ? "–" : row.format(v)}
                     </td>
                   ))}
@@ -281,7 +366,10 @@ function Summary({ columns, questions }: { columns: Column[]; questions: Questio
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-muted">Bold: the lowest time or input cost. Global search counts its map step in input tokens.</p>
+      <p className="mt-2 flex items-center gap-1.5 text-xs text-faint">
+        <span className="inline-block h-1.5 w-1.5 rounded-full bg-success" />
+        The lowest time or input cost. Global search counts its map step in input tokens.
+      </p>
     </section>
   );
 }

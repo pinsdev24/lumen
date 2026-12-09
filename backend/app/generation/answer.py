@@ -334,6 +334,7 @@ async def _answer_question(deps: AnswerDeps, question_id: uuid.UUID, span: Span)
                 raise LookupError(f"question {question_id} not found")
             text, document_id, strategy = question.text, question.document_id, question.strategy
             mode = question.mode
+            reasoning = question.reasoning
             routed = bool(question.route)
             if not routed:
                 document = await session.get(Document, document_id)
@@ -397,6 +398,8 @@ async def _answer_question(deps: AnswerDeps, question_id: uuid.UUID, span: Span)
                     GRAPH_SYSTEM_PROMPT if notes else SYSTEM_PROMPT,
                     build_messages(text, passages, notes),
                     max_tokens=deps.max_tokens,
+                    # Asking a model that cannot think would be refused by Ollama.
+                    reasoning=reasoning and await deps.chat.supports_reasoning(),
                 ):
                     if isinstance(piece, Usage):
                         usage = piece

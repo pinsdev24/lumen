@@ -60,9 +60,20 @@ class ChatModel(Protocol):
     model: str
 
     def stream(
-        self, system: str, messages: Sequence[ChatMessage], *, max_tokens: int
+        self,
+        system: str,
+        messages: Sequence[ChatMessage],
+        *,
+        max_tokens: int,
+        reasoning: bool = False,
     ) -> AsyncIterator[str | Usage]:
-        """Yield the answer as text deltas, then one Usage once the reply is complete."""
+        """Yield the answer as text deltas, then one Usage once the reply is complete.
+        With reasoning, a model that can think first streams its thinking wrapped in
+        <think>...</think>; models that cannot ignore the flag."""
+        ...
+
+    async def supports_reasoning(self) -> bool:
+        """Whether this model can think before answering when asked to."""
         ...
 
     async def complete_json(
