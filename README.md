@@ -27,6 +27,16 @@ to a highlighted passage in the PDF.
 - **Runs locally for free.** `docker compose` and Ollama, no API key. Claude or any
   OpenAI-compatible model is one environment variable away.
 
+## Live demo
+
+**[prestilienpindoh.me/lumen](https://prestilienpindoh.me/lumen)** is a recorded demo: the
+real UI, replaying two sample documents that were indexed and questioned with a local
+model (qwen3:4b on a MacBook Air). Watch the pipeline run, open the knowledge graph, and
+replay the recorded questions to see the router pick a strategy and the answer stream in
+at the speed it was written, with every citation opening its passage in the PDF. There is
+no server behind it, so it costs nothing and you cannot ask your own questions there:
+[run it locally](#quick-start) for that, which is free too.
+
 ## Why two retrieval strategies
 
 Vector RAG is strong on specific, detailed questions. GraphRAG is strong on multi-hop
@@ -303,6 +313,7 @@ backend/            Python 3.12, uv
   app/providers/    Ollama, Claude, OpenAI-compatible, fastembed
   app/workers/      arq worker and pipeline runner
   app/evals/        eval runner, judge, metrics, reports
+  app/demo/         recorder for the static demo snapshot
   evals/            eval sets, thresholds, results
 frontend/           Next.js, TypeScript, urql; one folder per feature in src/features/
 docs/               architecture, evals, ADRs, screenshots
@@ -322,6 +333,26 @@ make schema                                # after changing the GraphQL schema
 A backend test fails if [`schema.graphql`](schema.graphql) drifts from the code, and the
 frontend generates its types from it. New tables need an Alembic migration; CI runs
 `alembic check`.
+
+### Recording the demo
+
+To record it again after a UI change (about an hour, with the stack up and the models
+pulled), then preview the static build:
+
+```bash
+make demo-snapshot     # writes frontend/public/demo (questions in samples/demo.yaml)
+make demo-preview      # http://localhost:4000/lumen/
+```
+
+Answers recorded in the last 24 hours are reused from their event streams, so running it
+again (after a UI change, say) takes minutes, not an hour. Indexed documents are reused
+too; `make demo-snapshot DEMO_ARGS="--fresh saltmarsh-annual-report.pdf"` indexes one
+again and asks its questions again. On an 8 GB machine, set `GRAPH_CONCURRENCY=1` in
+`.env` and `OLLAMA_NUM_PARALLEL=1` for Ollama. If Postgres restarts mid-recording, the
+recorder waits for it, and the run it cut short is marked failed rather than left running.
+If a recording stops before the end, `make demo-snapshot DEMO_ARGS="--reuse-only"` builds
+the demo from what was recorded, with no model call, and lists what it left out.
+How it works: [ADR 0013](docs/adr/0013-static-recorded-demo.md).
 
 ## License
 

@@ -18,6 +18,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import StageEvent
+from app.db.retry import retry_db
 from app.observability import record_failure, set_attributes, tracer
 from app.pipeline.events import PIPELINE_ORDER, EventKind, PipelineEvent, Stage
 from app.pipeline.publisher import publish
@@ -56,6 +57,8 @@ class StageContext:
     # In-memory results handed from one stage to the next (for example the parsed PDF).
     artifacts: dict[str, Any] = field(default_factory=dict)
     deps: PipelineDeps | None = None
+    # The stage that last started, so a run cut short can still report where it stopped.
+    current: Stage | None = None
 
     def require_deps(self) -> PipelineDeps:
         """The pipeline dependencies, or an error for a stage run without them."""
@@ -66,8 +69,12 @@ class StageContext:
     async def emit(self, event: PipelineEvent) -> None:
         """Publish an event live (Redis Stream) and persist it for replay (Postgres)."""
         await publish(self.redis, event)
-        if self.deps is not None:
-            async with self.deps.sessions() as session:
+        if self.deps is None:
+            return
+        sessions = self.deps.sessions
+
+        async def persist() -> None:
+            async with sessions() as session:
                 session.add(
                     StageEvent(
                         run_id=event.run_id,
@@ -80,6 +87,8 @@ class StageContext:
                     )
                 )
                 await session.commit()
+
+        await retry_db(persist, what=f"run {self.run_id}: saving a {event.kind.value} event")
 
     async def progress(self, stage: Stage, fraction: float, message: str = "", **data: Any) -> None:
         """Emit a PROGRESS event for a stage, `fraction` between 0 and 1."""
@@ -117,6 +126,7 @@ PLACEHOLDER_HANDLERS: dict[Stage, StageHandler] = {s: placeholder(s) for s in PI
 async def execute_pipeline(ctx: StageContext, handlers: dict[Stage, StageHandler]) -> bool:
     """Run every stage in order. Returns True if the run succeeded."""
     for index, stage in enumerate(PIPELINE_ORDER):
+        ctx.current = stage
         await ctx.emit(PipelineEvent(run_id=ctx.run_id, stage=stage, kind=EventKind.STARTED))
         try:
             with tracer.start_as_current_span(f"stage.{stage.value}") as span:

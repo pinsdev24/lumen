@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:demo": "NEXT_PUBLIC_DEMO=1 NEXT_PUBLIC_BASE_PATH=/lumen next build",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
@@ -23,7 +24,8 @@
     "pdfjs-dist": "^6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "urql": "^5.0.5"
+    "urql": "^5.0.5",
+    "wonka": "^6.3.6"
   },
   "devDependencies": {
     "@graphql-codegen/cli": "^8.0.0",

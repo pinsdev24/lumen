@@ -1,0 +1,71 @@
+name: Demo
+
+# Builds the static recorded demo (docs/adr/0013-static-recorded-demo.md) on every
+# change to the frontend, and publishes it to GitHub Pages from main. It is served at
+# https://pinsdev24.github.io/lumen/ and, through a rewrite, at prestilienpindoh.me/lumen.
+
+on:
+  push:
+    branches: [main]
+    paths: ["frontend/**", ".github/workflows/demo.yml"]
+  pull_request:
+    paths: ["frontend/**", ".github/workflows/demo.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      recorded: ${{ steps.snapshot.outputs.recorded }}
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look for a recorded snapshot
+        id: snapshot
+        run: |
+          if [ -f public/demo/snapshot.json ]; then
+            echo "recorded=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No public/demo/snapshot.json yet (make demo-snapshot records it): nothing to build."
+            echo "recorded=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.snapshot.outputs.recorded == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - if: steps.snapshot.outputs.recorded == 'true'
+        run: npm ci
+      - name: Static export under /lumen
+        if: steps.snapshot.outputs.recorded == 'true'
+        run: npm run build:demo && touch out/.nojekyll
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+      - uses: actions/upload-pages-artifact@v4
+        if: steps.snapshot.outputs.recorded == 'true'
+        with:
+          path: frontend/out
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.recorded == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

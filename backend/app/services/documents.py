@@ -2,14 +2,22 @@
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from arq.connections import ArqRedis
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.db.models import Document, DocumentStatus, GraphStatus, PipelineRun, RunStatus
+from app.db.models import (
+    Document,
+    DocumentStatus,
+    GraphStatus,
+    PipelineRun,
+    RunStatus,
+    StageEvent,
+)
+from app.pipeline.events import EventKind, Stage
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,3 +123,35 @@ async def mark_run_finished(
             values["graph_status"] = GraphStatus.FAILED
     await session.execute(update(Document).where(Document.id == document_id).values(**values))
     await session.commit()
+
+
+async def fail_stale_runs(session: AsyncSession, older_than: timedelta) -> list[uuid.UUID]:
+    """Mark failed the runs still RUNNING that started longer ago than a job may last.
+
+    The worker records every outcome, retrying through a short database outage, but a
+    worker killed outright (out of memory, `docker kill`) records nothing, and the run
+    would show RUNNING forever. Nothing can still be working on a run older than the job
+    timeout, so the worker clears them when it starts.
+    """
+    cutoff = datetime.now(UTC) - older_than
+    stale = list(
+        await session.scalars(
+            select(PipelineRun).where(
+                PipelineRun.status == RunStatus.RUNNING, PipelineRun.started_at < cutoff
+            )
+        )
+    )
+    for run in stale:
+        indexed = await session.scalar(
+            select(StageEvent.id)
+            .where(
+                StageEvent.run_id == run.id,
+                StageEvent.stage == Stage.INDEX.value,
+                StageEvent.kind == EventKind.COMPLETED.value,
+            )
+            .limit(1)
+        )
+        await mark_run_finished(
+            session, run.id, run.document_id, False, vector_ready=indexed is not None
+        )
+    return [run.id for run in stale]

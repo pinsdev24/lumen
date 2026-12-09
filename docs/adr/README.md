@@ -17,3 +17,4 @@ what it costs. New records copy [the template](0000-template.md).
 | [0010](0010-evals-and-quality-gate.md) | Evaluate every strategy on tagged questions, and gate retrieval in CI |
 | [0011](0011-tracing.md) | OpenTelemetry traces for answers and pipeline runs |
 | [0012](0012-ui-design-system.md) | A small design system for the frontend |
+| [0013](0013-static-recorded-demo.md) | A static, recorded public demo |

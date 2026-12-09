@@ -17,8 +17,11 @@ import { RouteCard } from "@/features/ask/RouteCard";
 import { isActive, type AnswerState, type Candidate, type QuestionData } from "@/features/ask/state";
 import { useQuestion } from "@/features/ask/useQuestion";
 import { bestIndex, columnMetrics, type ColumnMetrics } from "./metrics";
-import { ChatModelQuery } from "@/features/ask/queries";
+import { ChatModelQuery, QuestionHistory } from "@/features/ask/queries";
+import { RecordedQuestions } from "@/features/demo/RecordedQuestions";
+import { DEMO } from "@/lib/demo/config";
 import { CompareQuestion, ComparisonQuery } from "./queries";
+import { recordedComparisons } from "./recorded";
 
 const SUGGESTIONS = [
   "What are the main themes of this document?",
@@ -48,6 +51,9 @@ export function ComparePanel({ documentId, graphReady }: { documentId: string; g
     pause: !comparisonId,
   });
   const comparison = data?.comparison ?? null;
+  // The demo lists the recorded comparisons, read from the document's question history.
+  const [{ data: history }] = useQuery({ query: QuestionHistory, variables: { documentId }, pause: !DEMO });
+  const recorded = recordedComparisons(history?.document?.questions ?? []);
   const columns: Column[] =
     comparison?.questions.map((q) => ({
       id: q.id,
@@ -60,11 +66,11 @@ export function ComparePanel({ documentId, graphReady }: { documentId: string; g
     );
   }
 
-  async function submit(event: FormEvent | null, question = text) {
+  async function submit(event: FormEvent | null, question = text, chosen = modes) {
     event?.preventDefault();
     if (!question.trim()) return;
     setError(null);
-    const ordered = MODES.map((m) => m.value).filter((m) => modes.includes(m));
+    const ordered = MODES.map((m) => m.value).filter((m) => chosen.includes(m));
     const result = await compare({
       documentId,
       question,
@@ -96,73 +102,94 @@ export function ComparePanel({ documentId, graphReady }: { documentId: string; g
 
   return (
     <div className="space-y-8">
-      <form onSubmit={submit} className="space-y-2">
-        <div className="rounded-2xl bg-surface shadow-card transition-shadow duration-200 focus-within:shadow-raised">
-          <AutoTextarea
-            value={text}
-            onChange={setText}
-            placeholder="Ask one question, answered by each strategy side by side"
-            maxLength={1000}
-            aria-label="Question to compare"
-            className="w-full bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-6 outline-none placeholder:text-faint focus-visible:outline-none"
+      {DEMO ? (
+        <>
+          <RecordedQuestions
+            title="Recorded comparisons"
+            note="Each strategy answered in its own job, so the columns stream, and are timed, independently."
+            busy={fetching}
+            items={recorded.map((c) => ({
+              key: c.id,
+              text: c.text,
+              meta: c.modes.map((m) => MODE_LABEL[m]).join(" · "),
+              active: c.id === comparisonId,
+            }))}
+            onPick={(item) => {
+              const picked = recorded.find((c) => c.id === item.key);
+              if (picked) submit(null, picked.text, picked.modes);
+            }}
           />
-          <div className="flex flex-wrap items-center gap-1.5 px-2.5 pt-3 pb-2.5">
-            <fieldset className="flex flex-wrap items-center gap-1.5">
-              <legend className="sr-only">Strategies to compare (2 to 4)</legend>
-              {MODES.map((m) => {
-                const on = modes.includes(m.value);
-                return (
-                  <label
-                    key={m.value}
-                    title={m.hint}
-                    className={cx(
-                      "flex h-6 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-all duration-150 select-none active:scale-95",
-                      "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent/50",
-                      on ? "bg-foreground text-background" : "bg-subtle text-muted hover:text-foreground",
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={on}
-                      onChange={() => toggle(m.value)}
-                      className="sr-only"
-                    />
-                    <Check
+          {error && <p className="px-1 text-[13px] text-danger">{error}</p>}
+        </>
+      ) : (
+        <form onSubmit={submit} className="space-y-2">
+          <div className="rounded-2xl bg-surface shadow-card transition-shadow duration-200 focus-within:shadow-raised">
+            <AutoTextarea
+              value={text}
+              onChange={setText}
+              placeholder="Ask one question, answered by each strategy side by side"
+              maxLength={1000}
+              aria-label="Question to compare"
+              className="w-full bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-6 outline-none placeholder:text-faint focus-visible:outline-none"
+            />
+            <div className="flex flex-wrap items-center gap-1.5 px-2.5 pt-3 pb-2.5">
+              <fieldset className="flex flex-wrap items-center gap-1.5">
+                <legend className="sr-only">Strategies to compare (2 to 4)</legend>
+                {MODES.map((m) => {
+                  const on = modes.includes(m.value);
+                  return (
+                    <label
+                      key={m.value}
+                      title={m.hint}
                       className={cx(
-                        "h-3 w-3 transition-all duration-200",
-                        on ? "w-3 opacity-100" : "-ml-1.5 w-0 opacity-0",
+                        "flex h-6 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-all duration-150 select-none active:scale-95",
+                        "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent/50",
+                        on ? "bg-foreground text-background" : "bg-subtle text-muted hover:text-foreground",
                       )}
-                      strokeWidth={2}
-                    />
-                    {m.label}
-                  </label>
-                );
-              })}
-            </fieldset>
-            <span className="ml-1 text-[11px] text-faint">{modes.length} of 2–4</span>
-            {canReason && (
-              <ReasoningToggle
+                    >
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={() => toggle(m.value)}
+                        className="sr-only"
+                      />
+                      <Check
+                        className={cx(
+                          "h-3 w-3 transition-all duration-200",
+                          on ? "w-3 opacity-100" : "-ml-1.5 w-0 opacity-0",
+                        )}
+                        strokeWidth={2}
+                      />
+                      {m.label}
+                    </label>
+                  );
+                })}
+              </fieldset>
+              <span className="ml-1 text-[11px] text-faint">{modes.length} of 2–4</span>
+              {canReason && (
+                <ReasoningToggle
+                  size="sm"
+                  on={reasoning}
+                  onChange={setReasoning}
+                  model={chat?.chatModel.model}
+                />
+              )}
+              <Button
+                type="submit"
+                variant="primary"
                 size="sm"
-                on={reasoning}
-                onChange={setReasoning}
-                model={chat?.chatModel.model}
-              />
-            )}
-            <Button
-              type="submit"
-              variant="primary"
-              size="sm"
-              disabled={fetching || !text.trim() || modes.length < 2}
-              className="ml-auto"
-            >
-              Compare
-            </Button>
+                disabled={fetching || !text.trim() || modes.length < 2}
+                className="ml-auto"
+              >
+                Compare
+              </Button>
+            </div>
           </div>
-        </div>
-        {error && <p className="px-1 text-[13px] text-danger">{error}</p>}
-      </form>
+          {error && <p className="px-1 text-[13px] text-danger">{error}</p>}
+        </form>
+      )}
 
-      {!comparisonId && (
+      {!DEMO && !comparisonId && (
         <div className="space-y-2.5">
           <p className="text-xs text-faint">
             Each strategy answers in its own job, so latency and tokens are measured independently. Try:

@@ -166,6 +166,21 @@ for fused) and `generate`, which carries `gen_ai.*` attributes for the model and
 usage. `make up-observability` starts Jaeger on port 16686.
 Reasoning: [ADR 0011](adr/0011-tracing.md).
 
+## The static demo
+
+The public demo has no backend. `make demo-snapshot` (`app/demo/snapshot.py`) drives a
+running stack through the same GraphQL operations the frontend sends, read from its
+generated `gql.ts`: it indexes the documents in `samples/demo.yaml`, asks the questions,
+records each answer's events with their arrival times, then stores every query response
+the UI needs (graph, entities, chunks, runs, questions) in
+`frontend/public/demo/snapshot.json`, next to copies of the PDFs.
+
+`npm run build:demo` sets `NEXT_PUBLIC_DEMO=1`: the urql client swaps its HTTP and
+WebSocket exchanges for `src/lib/demo/exchange.ts`, which answers queries from the
+snapshot and replays subscriptions on a timer, and `next.config.ts` switches to a static
+export under `/lumen`. The rest of the UI is the same code, with recorded questions in
+place of the question box. See ADR 0013.
+
 ## Where things live
 
 | Concern | Backend module | Frontend feature |
@@ -180,6 +195,7 @@ Reasoning: [ADR 0011](adr/0011-tracing.md).
 | Compare | `app/services/questions.py` (`compare`) | `features/compare` |
 | Evals | `app/evals/`, `evals/` | |
 | Tracing | `app/observability.py` | |
+| Static demo | `app/demo/` | `lib/demo`, `features/demo` |
 
 Every backend package starts with a docstring that explains its part of the flow.
 

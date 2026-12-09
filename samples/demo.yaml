@@ -1,0 +1,36 @@
+# What `make demo-snapshot` records for the static demo (docs/adr/0013-static-recorded-demo.md).
+#
+# Each document is indexed (or reused if it is already indexed), then every question in
+# `ask` is asked in Auto mode, as a visitor would, and every `compare` entry runs the
+# listed modes side by side. The demo can only replay these questions, so they should
+# show each route: facts (vector), relations (graph local), themes (graph global) and
+# questions that mix them (fused).
+
+documents:
+  - file: saltmarsh-annual-report.pdf
+    ask:
+      - What was the average household water bill in 2025?
+      - Who founded the organisation that funded the RiverSense sensor network?
+      - How did the RiverSense network help the operations team during the July salt event?
+      - What are the main risks the cooperative faces?
+      - How did the drought shape the cooperative's year?
+      - How much drinking water did the desalination pilot produce, and who paid for it?
+    compare:
+      - question: How is Northgate University involved in the cooperative's work?
+        modes: [VECTOR, GRAPH_LOCAL, GRAPH_GLOBAL]
+      - question: What were the cooperative's main achievements in 2025?
+        modes: [VECTOR, GRAPH_GLOBAL, FUSED]
+
+  - file: harbourline-outage-review.pdf
+    ask:
+      - How long did the ticketing outage last?
+      - When was the new certificate installed?
+      - Who manages the contract with the company that makes the ticket gates?
+      - Which team runs the queue that the gates use, and who leads it?
+      - What were the main causes of the outage?
+      - What lessons did Harbourline draw from the incident?
+    compare:
+      - question: Why did the gates reject valid tickets?
+        modes: [VECTOR, GRAPH_LOCAL, FUSED]
+      - question: What changes will stop this from happening again?
+        modes: [VECTOR, GRAPH_GLOBAL, FUSED]

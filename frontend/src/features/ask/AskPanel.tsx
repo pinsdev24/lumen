@@ -12,7 +12,9 @@ import { Kbd } from "@/components/ui/Kbd";
 import { ReasoningToggle } from "@/components/ui/ReasoningToggle";
 import { SectionHeader, SkeletonLines } from "@/components/ui/Section";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
-import { API_BASE } from "@/lib/api";
+import { documentFileUrl } from "@/lib/api";
+import { DEMO } from "@/lib/demo/config";
+import { RecordedQuestions } from "@/features/demo/RecordedQuestions";
 import { PdfViewer, type Highlight } from "@/features/pdf/PdfViewer";
 import { Answer } from "./Answer";
 import { AnswerPath } from "./AnswerPath";
@@ -102,73 +104,93 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
       <div className="min-w-0 space-y-8">
-        <form onSubmit={submit} className="space-y-2">
-          <div className="rounded-2xl bg-surface shadow-card transition-shadow duration-200 focus-within:shadow-raised">
-            <AutoTextarea
-              value={text}
-              onChange={setText}
-              placeholder="Ask a question about this document"
-              maxLength={1000}
-              aria-label="Question"
-              className="w-full bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-6 outline-none placeholder:text-faint focus-visible:outline-none"
+        {DEMO ? (
+          <>
+            <RecordedQuestions
+              title="Recorded questions"
+              note={`Asked in Auto mode${chat ? ` with ${chat.chatModel.model}` : ""} on a laptop. Pick one to watch the router choose a strategy and the answer stream in.`}
+              busy={asking}
+              items={previous
+                .filter((q) => !q.comparisonId)
+                .map((q) => ({
+                  key: q.id,
+                  text: q.text,
+                  meta: q.mode === "AUTO" ? "Auto" : `Auto → ${MODE_LABEL[q.mode]}`,
+                  active: q.id === questionId,
+                }))}
+              onPick={(item) => submit(null, item.text)}
             />
-            <div className="flex items-end gap-2 px-2.5 pt-3 pb-2.5">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                <SegmentedControl
-                  size="sm"
-                  label="Answer mode"
-                  value={mode}
-                  onChange={setMode}
-                  segments={MODES.map((m) => {
-                    const disabled = m.graph && !graphReady;
-                    return {
-                      value: m.value,
-                      label: m.label,
-                      disabled,
-                      title: disabled ? "Available once the knowledge graph is built" : m.hint,
-                    };
-                  })}
-                />
-                <div
-                  className={cx(
-                    "transition-opacity duration-200",
-                    usesChunks ? "opacity-100" : "pointer-events-none opacity-0",
-                  )}
-                  aria-hidden={!usesChunks}
-                >
+            {askError && <p className="px-1 text-[13px] text-danger">{askError}</p>}
+          </>
+        ) : (
+          <form onSubmit={submit} className="space-y-2">
+            <div className="rounded-2xl bg-surface shadow-card transition-shadow duration-200 focus-within:shadow-raised">
+              <AutoTextarea
+                value={text}
+                onChange={setText}
+                placeholder="Ask a question about this document"
+                maxLength={1000}
+                aria-label="Question"
+                className="w-full bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-6 outline-none placeholder:text-faint focus-visible:outline-none"
+              />
+              <div className="flex items-end gap-2 px-2.5 pt-3 pb-2.5">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                   <SegmentedControl
                     size="sm"
-                    label="Chunks"
-                    value={strategy}
-                    onChange={setStrategy}
-                    segments={STRATEGIES.map((s) => ({ value: s.value, label: s.label, title: s.title }))}
+                    label="Answer mode"
+                    value={mode}
+                    onChange={setMode}
+                    segments={MODES.map((m) => {
+                      const disabled = m.graph && !graphReady;
+                      return {
+                        value: m.value,
+                        label: m.label,
+                        disabled,
+                        title: disabled ? "Available once the knowledge graph is built" : m.hint,
+                      };
+                    })}
                   />
+                  <div
+                    className={cx(
+                      "transition-opacity duration-200",
+                      usesChunks ? "opacity-100" : "pointer-events-none opacity-0",
+                    )}
+                    aria-hidden={!usesChunks}
+                  >
+                    <SegmentedControl
+                      size="sm"
+                      label="Chunks"
+                      value={strategy}
+                      onChange={setStrategy}
+                      segments={STRATEGIES.map((s) => ({ value: s.value, label: s.label, title: s.title }))}
+                    />
+                  </div>
+                  {canReason && (
+                    <ReasoningToggle on={reasoning} onChange={setReasoning} model={chat?.chatModel.model} />
+                  )}
                 </div>
-                {canReason && (
-                  <ReasoningToggle on={reasoning} onChange={setReasoning} model={chat?.chatModel.model} />
-                )}
+                <span className="hidden h-7 shrink-0 items-center gap-1 text-[11px] text-faint 2xl:flex">
+                  <Kbd>↵</Kbd> to ask
+                </span>
+                <button
+                  type="submit"
+                  disabled={asking || !text.trim()}
+                  aria-label="Ask"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-[transform,opacity] duration-150 active:scale-90 disabled:opacity-25"
+                >
+                  {asking ? (
+                    <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
+                  ) : (
+                    <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} />
+                  )}
+                </button>
               </div>
-              <span className="hidden h-7 shrink-0 items-center gap-1 text-[11px] text-faint 2xl:flex">
-                <Kbd>↵</Kbd> to ask
-              </span>
-              <button
-                type="submit"
-                disabled={asking || !text.trim()}
-                aria-label="Ask"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-[transform,opacity] duration-150 active:scale-90 disabled:opacity-25"
-              >
-                {asking ? (
-                  <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
-                ) : (
-                  <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} />
-                )}
-              </button>
             </div>
-          </div>
-          {askError && <p className="px-1 text-[13px] text-danger">{askError}</p>}
-        </form>
+            {askError && <p className="px-1 text-[13px] text-danger">{askError}</p>}
+          </form>
+        )}
 
-        {!questionId && (
+        {!DEMO && !questionId && (
           <div className="space-y-2.5">
             <p className="text-xs text-faint">Try one of these</p>
             <div className="flex flex-wrap gap-2">
@@ -254,7 +276,7 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
           </article>
         )}
 
-        {previous.length > 0 && (
+        {!DEMO && previous.length > 0 && (
           <section>
             <SectionHeader title="Earlier questions" count={previous.length} />
             <ul className="-mx-2 space-y-0.5">
@@ -289,7 +311,7 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
       <div className="lg:sticky lg:top-20 lg:h-[calc(100vh-6rem)]">
         <div className="h-[70vh] lg:h-full">
           <PdfViewer
-            url={`${API_BASE}/api/documents/${documentId}/file`}
+            url={documentFileUrl(documentId)}
             page={page}
             onPageChange={(p) => setPageOverride({ key: activeKey, page: p })}
             highlights={highlights}

@@ -6,6 +6,7 @@ import { cx } from "@/components/ui/cx";
 import { Refresh } from "@/components/ui/icons";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { graphql } from "@/graphql/generated";
+import { DEMO } from "@/lib/demo/config";
 
 const HealthQuery = graphql(`
   query Health {
@@ -23,8 +24,14 @@ const HealthQuery = graphql(`
   }
 `);
 
-/** Service health folded into one pill; open it for each service and its latency. */
+/** Service health folded into one pill; open it for each service and its latency.
+ * The static demo has no services, so it says so instead of asking. */
 export function SystemStatus() {
+  if (DEMO) return <StatusDot tone="neutral" label="Recorded demo" />;
+  return <LiveStatus />;
+}
+
+function LiveStatus() {
   const [{ data, fetching, error }, refetch] = useQuery({ query: HealthQuery });
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);

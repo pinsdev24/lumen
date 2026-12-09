@@ -4,7 +4,9 @@ The samples are original texts written for Lumen (MIT, like the code), so the ev
 sets can name exact evidence. Headings get larger bold type, which the parser uses to
 detect sections. Run from the repository root:
 
-    cd backend && uv run python ../samples/build.py
+    cd backend && uv run python ../samples/build.py [name ...]
+
+With names (such as harbourline-outage-review), only those samples are rendered.
 """
 
 import sys
@@ -30,6 +32,11 @@ def render(source: Path, target: Path) -> None:
             pdf.set_font("Helvetica", "B", 20)
             pdf.multi_cell(0, 9, text[2:])
             pdf.ln(4)
+        elif text.startswith("### "):
+            pdf.ln(1)
+            pdf.set_font("Helvetica", "B", 12)
+            pdf.multi_cell(0, 6, text[4:])
+            pdf.ln(1)
         elif text.startswith("## "):
             pdf.ln(2)
             pdf.set_font("Helvetica", "B", 14)
@@ -43,7 +50,10 @@ def render(source: Path, target: Path) -> None:
 
 
 def main() -> int:
+    names = set(sys.argv[1:])
     for source in sorted((ROOT / "src").glob("*.md")):
+        if names and source.stem not in names:
+            continue
         target = ROOT / f"{source.stem}.pdf"
         render(source, target)
         print(f"wrote {target.relative_to(ROOT.parent)}")
