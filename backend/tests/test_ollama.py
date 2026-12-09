@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from app.providers.base import ChatMessage
+from app.providers.base import ChatError, ChatMessage
 from app.providers.ollama import (
     EmbeddingError,
     OllamaChat,
@@ -50,6 +50,15 @@ async def test_explains_an_unreachable_server() -> None:
 
     with pytest.raises(EmbeddingError, match="unreachable"):
         await embedder(httpx.MockTransport(refuse)).embed(["a"])
+
+
+async def test_says_a_busy_server_timed_out_rather_than_unreachable() -> None:
+    def slow(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out")
+
+    chat = OllamaChat("http://ollama", "qwen3:4b", transport=httpx.MockTransport(slow))
+    with pytest.raises(ChatError, match="did not answer within 300 s"):
+        await chat.complete_json("s", [ChatMessage("user", "hi")], {}, max_tokens=10)
 
 
 def ndjson(*chunks: dict[str, object]) -> httpx.Response:

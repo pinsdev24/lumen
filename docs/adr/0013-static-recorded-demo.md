@@ -27,6 +27,11 @@ events, so it can be replayed if those are recorded faithfully.
   documents once (every entity of the graph, both chunk strategies, every question and
   comparison) and keeps the responses, keyed by operation name and variables. It copies
   each PDF. The output is frontend/public/demo/snapshot.json and files/.
+- **Nothing recorded is thrown away.** An indexed document is reused, never uploaded
+  again (that would start a new run). An answer from the last 24 hours, asked after the
+  document's newest run finished, is reused: the subscription replays its events and the
+  Redis stream entry ids give their arrival times. A snapshot that would reveal local
+  folders is kept aside, unpublished, rather than discarded.
 - **The recorder reads the frontend's own operations** from the generated gql.ts, so the
   snapshot holds exactly the fields the UI asks for, and a test fails if an operation the
   recorder needs disappears.

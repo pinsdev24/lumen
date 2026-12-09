@@ -3,6 +3,7 @@
 import json
 import re
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -87,20 +88,28 @@ def test_leaks_finds_machine_paths() -> None:
 
 
 QUESTION = {"id": "", "text": "", "status": "ANSWERED"}
+INDEXED_AT = "2026-12-09T10:00:00+00:00"
+INDEXED_MS = 1_796_810_400_000  # INDEXED_AT in ms since the epoch
 
 
 class FakeApi:
     """Answers the recorder's operations like a small Lumen with one sample indexed."""
 
-    def __init__(self, *, already_indexed: bool = False) -> None:
+    def __init__(
+        self, *, already_indexed: bool = False, history: list[dict[str, Any]] | None = None
+    ) -> None:
         self.already_indexed = already_indexed
+        self.uploaded = already_indexed
+        self.history = history or []
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.polls = 0
         self.asked: list[str] = []
         self.compared: dict[str, list[str]] = {}
 
     async def upload(self, path: Path) -> dict[str, Any]:
-        return {"document_id": "d1", "run_id": "r1", "duplicate": self.already_indexed}
+        self.calls.append(("upload", {}))
+        self.uploaded = True
+        return {"document_id": "d1", "run_id": "r1", "duplicate": False}
 
     async def file(self, document_id: str) -> bytes:
         return b"%PDF-1.4 fake"
@@ -143,7 +152,13 @@ class FakeApi:
                 }
             }
         if name == "Documents":
-            return {"documents": [{"id": "other"}, {"id": "d1", "filename": "sample.pdf"}]}
+            mine = [{"id": "d1", "filename": "sample.pdf"}] if self.uploaded else []
+            return {"documents": [{"id": "other", "filename": "other.pdf"}, *mine]}
+        if name == "RunReplay":
+            return {"run": {"id": variables["runId"], "events": [{"at": INDEXED_AT}]}}
+        if name == "ComparisonDetail":
+            ids = [q["id"] for q in self.history if q.get("comparisonId") == variables["id"]]
+            return {"comparison": {"id": variables["id"], "questions": [{"id": i} for i in ids]}}
         if name == "DocumentChunks":
             chunks = [{"id": f"k{i}"} for i in range(variables["limit"])]
             return {
@@ -151,6 +166,8 @@ class FakeApi:
             }
         if name == "DocumentGraph":
             return {"document": {"graph": {"entities": [{"id": "e1"}, {"id": "e2"}]}}}
+        if name == "QuestionHistory" and self.history:
+            return {"document": {"questions": self.history}}
         if name == "QuestionHistory":
             recorded = self.asked and [f"q{i + 1}" for i in range(len(self.asked))]
             ids = [
@@ -231,11 +248,90 @@ async def test_recorder_indexes_asks_and_keeps_only_what_the_demo_shows(tmp_path
     assert (tmp_path / "out" / "files" / "d1.pdf").read_bytes().startswith(b"%PDF")
 
 
-async def test_recorder_reuses_an_indexed_document(tmp_path: Path) -> None:
+async def test_recorder_reuses_an_indexed_document_without_uploading_it(tmp_path: Path) -> None:
+    # Uploading an indexed file again would start a new run in the background.
     (tmp_path / "sample.pdf").write_bytes(b"%PDF")
     plan_path = tmp_path / "demo.yaml"
     plan_path.write_text("documents:\n  - file: sample.pdf\n    ask:\n      - Only?\n")
     api = FakeApi(already_indexed=True)
     recorder = Recorder(api, load_operations(GQL_TS), tmp_path, poll_s=0, log=lambda _: None)
-    await recorder.index(load_plan(plan_path).documents[0])
-    assert "ReprocessDocument" not in [name for name, _ in api.calls]
+    document = await recorder.index(load_plan(plan_path).documents[0])
+    names = [name for name, _ in api.calls]
+    assert "upload" not in names and "ReprocessDocument" not in names
+    assert (document.run_id, document.indexed_at) == ("r1", INDEXED_MS)
+
+
+class FakeStreams:
+    def __init__(self, times: dict[str, list[int]]) -> None:
+        self.times = times
+
+    async def event_times(self, question_id: str) -> list[int] | None:
+        return self.times.get(question_id)
+
+
+def asked_at(seconds: int) -> str:
+    return datetime.fromtimestamp(INDEXED_MS / 1000 + seconds, UTC).isoformat()
+
+
+async def test_recent_answers_are_reused_from_their_event_streams(tmp_path: Path) -> None:
+    (tmp_path / "sample.pdf").write_bytes(b"%PDF")
+    plan_path = tmp_path / "demo.yaml"
+    plan_path.write_text(
+        "documents:\n  - file: sample.pdf\n    ask:\n      - Fresh?\n      - Stale?\n"
+        "    compare:\n      - question: Both?\n        modes: [VECTOR, FUSED]\n"
+    )
+    auto = {"requested": "AUTO"}
+    history: list[dict[str, Any]] = [
+        {
+            "id": "a1",
+            "text": "fresh?",
+            "mode": "VECTOR",
+            "route": auto,
+            "status": "ANSWERED",
+            "createdAt": asked_at(60),
+        },
+        # Asked before the newest run finished: its graph may be gone, so it is asked again.
+        {
+            "id": "a0",
+            "text": "Stale?",
+            "mode": "VECTOR",
+            "route": auto,
+            "status": "ANSWERED",
+            "createdAt": asked_at(-60),
+        },
+        *(
+            {
+                "id": f"c-{m}",
+                "text": "Both?",
+                "mode": m,
+                "comparisonId": "cmp",
+                "route": {"requested": m},
+                "status": "ANSWERED",
+                "createdAt": asked_at(120),
+            }
+            for m in ("VECTOR", "FUSED")
+        ),
+    ]
+    start = INDEXED_MS + 60_000
+    streams = FakeStreams(
+        {
+            "a1": [start + 500, start + 900, start + 1500, start + 4000],
+            "a0": [1, 2, 3, 4],
+            "c-VECTOR": [INDEXED_MS + 120_000 + d for d in (100, 200, 300, 400)],
+            "c-FUSED": [INDEXED_MS + 120_000 + d for d in (100, 250, 350, 900)],
+        }
+    )
+    api = FakeApi(already_indexed=True, history=history)
+    recorder = Recorder(
+        api, load_operations(GQL_TS), tmp_path, poll_s=0, log=lambda _: None, streams=streams
+    )
+    for planned in load_plan(plan_path).documents:
+        document = await recorder.index(planned)
+        found = await recorder._history(document)
+        assert await recorder._reuse_answer(document, "Fresh?", found)
+        assert not await recorder._reuse_answer(document, "Stale?", found)
+        assert await recorder._reuse_comparison(document, planned.compare[0], found)
+    assert [e["t"] for e in recorder.question_events["a1"]] == [500, 900, 1500, 4000]
+    assert document.comparisons[0]["questionIds"] == ["c-VECTOR", "c-FUSED"]
+    assert recorder.reused == 3
+    assert api.asked == []

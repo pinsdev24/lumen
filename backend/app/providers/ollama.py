@@ -22,6 +22,13 @@ CAPABILITY_TTL_SECONDS = 60.0
 _thinking_cache: dict[tuple[str, str], tuple[bool, float]] = {}
 
 
+def _timed_out(client: httpx.AsyncClient) -> str:
+    # Ollama answers one request at a time by default (OLLAMA_NUM_PARALLEL), so a busy
+    # server looks slow, not down: say which it is.
+    seconds = client.timeout.read
+    return f"Ollama did not answer within {seconds:.0f} s: it is busy or the model is slow."
+
+
 async def ollama_supports_thinking(
     base_url: str, model: str, *, transport: httpx.AsyncBaseTransport | None = None
 ) -> bool:
@@ -68,6 +75,8 @@ class OllamaEmbedder:
             response = await self._client.post(
                 "/api/embed", json={"model": self.model, "input": list(texts)}
             )
+        except httpx.TimeoutException as exc:
+            raise EmbeddingError(_timed_out(self._client)) from exc
         except httpx.HTTPError as exc:
             raise EmbeddingError(
                 f"Ollama is unreachable at {self._client.base_url}. Is it running?"
@@ -201,6 +210,8 @@ class OllamaChat:
                             output_tokens=int(chunk.get("eval_count", 0)),
                         )
                         return
+        except httpx.TimeoutException as exc:
+            raise ChatError(_timed_out(self._client)) from exc
         except httpx.HTTPError as exc:
             raise ChatError(
                 f"Ollama is unreachable at {self._client.base_url}. Is it running?"
@@ -230,6 +241,8 @@ class OllamaChat:
         }
         try:
             response = await self._client.post("/api/chat", json=body)
+        except httpx.TimeoutException as exc:
+            raise ChatError(_timed_out(self._client)) from exc
         except httpx.HTTPError as exc:
             raise ChatError(
                 f"Ollama is unreachable at {self._client.base_url}. Is it running?"
