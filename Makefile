@@ -81,6 +81,16 @@ eval: $(CHECK_OLLAMA) ## Score every strategy on the sample eval set (after make
 	$(COMPOSE) run --rm -v ./samples:/samples:ro -v ./backend/evals:/app/evals worker \
 		python -m app.evals.run $(EVAL_SET) $(EVAL_ARGS)
 
+EVAL_BASELINE ?= evals/results/saltmarsh.json
+
+eval-auto: $(CHECK_OLLAMA) ## Re-run only Auto (about 1/5 of make eval), compared with the last full run
+	$(COMPOSE) run --rm -v ./samples:/samples:ro -v ./backend/evals:/app/evals worker \
+		python -m app.evals.run $(EVAL_SET) --strategies auto --baseline $(EVAL_BASELINE) $(EVAL_ARGS)
+
+eval-router: $(CHECK_OLLAMA) ## Route the eval questions only (a minute or two); scores projected from the last full run
+	$(COMPOSE) run --rm -v ./samples:/samples:ro -v ./backend/evals:/app/evals worker \
+		python -m app.evals.run $(EVAL_SET) --router-only --baseline $(EVAL_BASELINE) $(EVAL_ARGS)
+
 eval-gate: ## Retrieval-only quality gate, as CI runs it (CPU embeddings, no Ollama)
 	cd backend && EMBED_PROVIDER=fastembed RERANKER_MODEL= GRAPH_ENABLED=false \
 		uv run python -m app.evals.run $(EVAL_SET) --strategies vector --retrieval-only \
@@ -90,4 +100,4 @@ schema: ## Export the GraphQL schema and regenerate frontend types
 	cd backend && uv run python -m app.api.graphql.export ../schema.graphql
 	cd frontend && npm run codegen
 
-.PHONY: help up up-gpu up-observability models check-ollama down reset logs migrate test lint eval eval-gate schema
+.PHONY: help up up-gpu up-observability models check-ollama down reset logs migrate test lint eval eval-auto eval-router eval-gate schema

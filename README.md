@@ -113,12 +113,22 @@ licence is the project's own.
 
 ```bash
 make up && make models    # once (LUMEN_OLLAMA=host to use Ollama on your machine)
-make eval                 # writes backend/evals/results/saltmarsh.{md,json}
+make eval                 # every strategy: backend/evals/results/saltmarsh.{md,json}
+make eval-auto            # Auto only, next to the other strategies from the last full run
+make eval-router          # routing only, with projected scores: a minute or two
 ```
 
-It runs on the local models at no cost, but slowly: 120 answers plus their grading took
-a few hours on a MacBook Air M1. `make eval EVAL_ARGS="--strategies auto,vector --no-judge"`
-runs a subset. CI runs a retrieval-only version on every pull request and fails if vector
+It runs on the local models at no cost, but slowly: the full run (120 answers plus their
+grading) took more than six hours on a MacBook Air M1. After a router change,
+`make eval-auto` answers only the 24 Auto questions (about a fifth of the time) and
+reuses the indexed document and graph. Its report puts the new Auto scores next to the
+other strategies from the last full run. `make eval-router` only routes the questions.
+Each one gets the scores that the last full run measured for the strategy the router now
+picks. This is an estimate, but it shows within a minute or two whether a change helps.
+`make eval-router EVAL_SET=evals/sets/saltmarsh-heldout.yaml` routes 18 held-out questions
+that were not used to tune the router. Partial runs write their own files
+(`saltmarsh-auto.md`, `saltmarsh-router.md`), so the full run stays as the baseline.
+CI runs a retrieval-only version on every pull request and fails if vector
 retrieval drops below [`evals/thresholds.yaml`](backend/evals/thresholds.yaml)
 (`make eval-gate` locally). Design: [ADR 0010](docs/adr/0010-evals-and-quality-gate.md).
 

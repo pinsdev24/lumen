@@ -15,6 +15,14 @@ plus how many of the document's graph entities the question names. The model
 classifier (one small structured-output call) reads the question and the rule signals
 and decides, and falls back to the rules if it fails. Either way the decision, its
 reason and the signals are stored with the question, so the UI can show why.
+
+When unsure, the router hedges to FUSED rather than to vector search. The first eval run
+(backend/evals/results/saltmarsh.md) showed why: fused answers facts as well as vector
+does and loses little elsewhere, while a multi-hop or theme question sent to vector
+search loses key points. So the model is told to answer "mixed" when in doubt, the rules
+default to "mixed" when no wording settles it, and a "fact" from the model that the
+rules contradict (a two-part question, several named entities, theme wording) becomes
+"mixed".
 """
 
 import re
@@ -36,21 +44,34 @@ STRATEGY: dict[str, AnswerMode] = {
     "mixed": AnswerMode.FUSED,
 }
 
+_DOC = r"(document|paper|report|book|text|handbook)"
 _THEME = re.compile(
-    r"\b(main|key|major|central|common|recurring|overall|underlying)\s+"
-    r"(themes?|topics?|ideas?|points?|arguments?|messages?|takeaways?|findings?|lessons?)\b"
+    r"\b(main|key|major|central|common|recurring|overall|underlying|biggest|principal)\s+"
+    r"(themes?|topics?|ideas?|points?|arguments?|messages?|takeaways?|findings?|lessons?|"
+    r"[a-z]+s)\b"
     r"|\bsummar(y|ise|ize|ising|izing)\b|\boverview\b|\bas a whole\b|\boverall\b"
-    r"|\bwhat\s+(is|are)\s+(this|the)\s+(document|paper|report|book|text|handbook)\s+about\b"
-    r"|\bacross\s+the\s+(whole\s+)?(document|paper|report|book|text)\b"
-    r"|\b(themes?|trends?|patterns?)\b",
+    rf"|\bwhat\s+(is|are)\s+(this|the)\s+{_DOC}\s+about\b"
+    rf"|\bwhat\s+does\s+(this|the)\s+{_DOC}\s+say\s+about\b"
+    rf"|\bacross\s+the\s+(whole\s+)?{_DOC}\b"
+    r"|\b(themes?|trends?|patterns?|approach(es)?|strateg(y|ies)|shaped?|in general|"
+    r"generally|throughout)\b",
     re.IGNORECASE,
 )
 _MULTI_HOP = re.compile(
     r"\b(relat\w*|connect\w*|link\w*|between|interact\w*|depend\w*|affect\w*|"
     r"influenc\w*|impact\w*|lead\w*\s+to|caus\w*|contribut\w*|compar\w*|differ\w*|"
-    r"both|together|through|via|whose|who\s+(funded|founded|leads?|led|works?|worked))\b",
+    r"both|together|through|via|whose|role|involv\w*|help(s|ed)?|"
+    r"who\s+(funded|founded|leads?|led|works?|worked|paid))\b",
     re.IGNORECASE,
 )
+# A second question joined by "and" ("Which college built it, and what else does it
+# do?"): each part needs its own facts, so it is never a single-passage lookup.
+_TWO_PARTS = re.compile(
+    r"(,\s*|\s)and\s+(what|which|who|whom|whose|how|why|where|when|does|did|do|is|was|are|"
+    r"were)\b",
+    re.IGNORECASE,
+)
+TWO_PARTS = "two-part question"
 _FACT = re.compile(
     r"^\s*(what|which|when|where|who|how\s+(many|much|long|old|often))\b"
     r"|\b(date|year|number|percent|percentage|amount|figure|name|define|definition)\b",
@@ -67,20 +88,37 @@ ROUTER_SCHEMA: dict[str, Any] = {
 }
 
 ROUTER_SYSTEM_PROMPT = """\
-You route questions about one document to a retrieval strategy. Classify the question:
+You route questions about one document to a retrieval strategy. Classify the question
+as one of four types:
 
-- fact: asks for a specific detail, figure, definition, date or passage.
-  "What year was the cooperative founded?" "How much did phase two cost?"
-- multi_hop: asks how two or more named things are connected, or needs facts about one
-  thing to answer about another. "How is the river survey related to the new
-  ferry route?" "Who funded the project that Ana Ruiz started?"
-- theme: asks about themes, trends, a summary or the document as a whole.
-  "What are the main challenges the report describes?" "Summarise the document."
-- mixed: clearly needs both a specific detail and the wider picture, or you cannot tell.
+- fact: the answer is one detail stated in one place: a number, date, name, definition
+  or a single sentence. Only choose fact when one short passage can answer it.
+- multi_hop: the answer joins facts about two or more named things, or about one named
+  thing and its effects, causes or role. Questions with two parts ("..., and what...")
+  and questions about how something helped, affected or is involved in something else
+  are multi_hop.
+- theme: the answer gathers points from many parts of the document: themes, risks,
+  achievements, approaches, a summary, or the document as a whole.
+- mixed: needs both, or you are not sure. When in doubt between two types, answer mixed.
 
-You also get signals from simple rules (wording patterns and how many entities from the
-document's knowledge graph the question names). Use them as hints, not as the answer.
-Reply with the type and one short sentence of reason, in JSON."""
+Examples (from other documents):
+- "In which year did the library open its second branch?" -> fact
+- "What is the monthly fee for the youth membership?" -> fact
+- "Who chairs the committee that approved the reading programme?" -> multi_hop
+- "Which school runs the coding club, and how else does it work with the library?"
+  -> multi_hop (two parts)
+- "How did the new catalogue system help staff during the flood closure?" -> multi_hop
+- "What role does the city council play in the library's projects?" -> multi_hop
+- "What are the library's biggest challenges?" -> theme
+- "Summarise how the library serves young people." -> theme
+- "What does the report say about accessibility?" -> theme
+- "How did the budget cut shape the library's year?" -> theme
+- "Why did the director step back from the merger talks, and what happened next?"
+  -> mixed
+
+You also get signals from simple rules: wording patterns, and the entities from the
+document's knowledge graph that the question names. Use them as hints, not as the
+answer. Reply in JSON with the type and one short sentence of reason."""
 
 
 @dataclass(slots=True)
@@ -138,28 +176,56 @@ def signals_for(question: str, entity_names: list[str]) -> Signals:
             # Blank it out (same length, so later positions still compare).
             taken = taken.replace(needle, " " + "#" * len(key) + " ")
     named = [name for _, name in sorted(found)]
+    multi_hop = _terms(_MULTI_HOP, question)
+    if _TWO_PARTS.search(question):
+        multi_hop.insert(0, TWO_PARTS)
     return Signals(
         theme_terms=_terms(_THEME, question),
-        multi_hop_terms=_terms(_MULTI_HOP, question),
+        multi_hop_terms=multi_hop,
         fact_terms=_terms(_FACT, question),
         entities=named,
     )
 
 
 def classify_by_rules(signals: Signals) -> tuple[QuestionType, str]:
-    if signals.theme_terms and not signals.entities:
+    two_parts = TWO_PARTS in signals.multi_hop_terms
+    if signals.theme_terms and not signals.entities and not two_parts:
         return "theme", f"Asks about the document as a whole ({signals.theme_terms[0]!r})."
     if len(signals.entities) >= 2 or (signals.entities and signals.multi_hop_terms):
         names = ", ".join(signals.entities[:3])
         return "multi_hop", f"Connects named things from the graph ({names})."
+    if two_parts:
+        return "multi_hop", "A two-part question: each part needs its own facts."
     if signals.theme_terms:
         return "mixed", "Asks about themes around a specific entity: both strategies, fused."
-    if signals.multi_hop_terms and not signals.fact_terms:
+    if signals.multi_hop_terms:
         return (
             "mixed",
             f"Asks about connections ({signals.multi_hop_terms[0]!r}) without naming them.",
         )
-    return "fact", "Asks for a specific detail: vector search finds the passage."
+    if signals.fact_terms:
+        return "fact", "Asks for a specific detail: vector search finds the passage."
+    return "mixed", "No clear signal: both strategies, fused."
+
+
+def reconcile(kind: QuestionType, reason: str, signals: Signals) -> tuple[QuestionType, str]:
+    """Hedge a model answer the rules contradict. Vector search is the costly miss (a
+    multi-hop or theme question loses key points), so a "fact" against clear connection
+    or theme signals, or a "theme" that names several graph entities, becomes "mixed"."""
+    if kind == "fact":
+        if TWO_PARTS in signals.multi_hop_terms:
+            why = "it is a two-part question"
+        elif len(signals.entities) >= 2:
+            why = f"it names {', '.join(signals.entities[:3])}"
+        elif signals.theme_terms:
+            why = f"it uses theme wording ({signals.theme_terms[0]!r})"
+        else:
+            return kind, reason
+        return "mixed", f"{reason} The rules disagree ({why}), so both strategies, fused."
+    if kind == "theme" and len(signals.entities) >= 2:
+        names = ", ".join(signals.entities[:3])
+        return "mixed", f"{reason} It also names {names}, so both strategies, fused."
+    return kind, reason
 
 
 def _signals_text(signals: Signals) -> str:
@@ -219,6 +285,7 @@ async def route(
         if method == "model" and chat is not None and graph_ready:
             try:
                 kind, reason = await classify_with_model(chat, question, signals)
+                kind, reason = reconcile(kind, reason, signals)
                 used = "model"
             except Exception as exc:  # routing must never fail the answer
                 detail = str(exc) if isinstance(exc, ChatError) else type(exc).__name__

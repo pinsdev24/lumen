@@ -36,7 +36,7 @@ def metrics_for(run: EvalRun) -> list[Metric]:
     for k in run.meta["ks"]:
         found.append(Metric(f"recall@{k}", f"Evidence recall@{k}", _recall(str(k))))
     found.append(Metric("mrr", "MRR", lambda r: r.rr, percent=False))
-    if not run.meta["retrieval_only"] and run.meta.get("judge"):
+    if not run.meta["retrieval_only"] and any(r.coverage is not None for r in run.rows):
         found.append(Metric("faithfulness", "Faithfulness", lambda r: r.faithfulness))
         found.append(Metric("coverage", "Key-point coverage", lambda r: r.coverage))
     return found
@@ -82,7 +82,10 @@ def markdown_table(run: EvalRun, metric: Metric) -> str:
         for c in columns:
             text = _fmt(row[c], metric.percent)
             values.append(f"**{text}**" if strategy in best[c] and len(cells) > 1 else text)
-        lines.append(f"| {LABELS.get(strategy, strategy)} | " + " | ".join(values) + " |")
+        label = LABELS.get(strategy, strategy)
+        if strategy == "auto" and run.meta.get("router_only"):
+            label = "Auto (projected)"
+        lines.append(f"| {label} | " + " | ".join(values) + " |")
     return "\n".join(lines)
 
 
@@ -93,9 +96,16 @@ def router_summary(rows: Sequence[Row]) -> dict[str, Any]:
     hits = [r for r in auto if r.mode == EXPECTED[r.type].value]
     confusion = Counter((r.type, r.mode) for r in auto)
     methods = Counter(r.route_method or "?" for r in auto)
+    typed = [r for r in auto if r.route_type is not None]
     return {
         "accuracy": len(hits) / len(auto),
         "count": len(auto),
+        # Classified as the labelled type; "mixed" (fused) is a hedge, not a hit.
+        "type_accuracy": (
+            sum(r.route_type == r.type for r in typed) / len(typed) if typed else None
+        ),
+        "hedged": sum(r.route_type == "mixed" for r in typed) / len(typed) if typed else None,
+        "to_vector": sum(r.mode == "vector" and r.type != "fact" for r in auto),
         "confusion": {f"{t}->{m}": n for (t, m), n in sorted(confusion.items())},
         "methods": dict(methods),
     }
@@ -126,24 +136,52 @@ def oracle_gap(run: EvalRun, metric: Metric) -> dict[str, float | None]:
 
 def to_markdown(run: EvalRun) -> str:
     meta = run.meta
-    metrics = metrics_for(run)
+    router_only = bool(meta.get("router_only"))
+    projected = any(r.projected for r in run.rows)
+    metrics = metrics_for(run) if not router_only or projected else []
+    answer_model = meta["chat"] or (
+        f"none (router only, router model {meta.get('router_model')})"
+        if router_only
+        else "none (retrieval only)"
+    )
     parts = [
         f"# Lumen eval: {meta['eval_set']}",
         "",
         f"- Document: `{meta['document']}` ({meta['chunk_count']} {meta['chunks']} chunks, "
         f"top {meta['top_k']} passages per answer)",
-        f"- Answer model: {meta['chat'] or 'none (retrieval only)'}",
+        f"- Answer model: {answer_model}",
         f"- Embeddings: {meta['embedder']} · reranker: {meta['reranker'] or 'none'} · "
         f"router: {meta['router']}",
         f"- Judge: {meta['judge'] or 'none'}",
-        f"- Run: {meta['date']}, {len(run.rows)} answers "
+        f"- Run: {meta['date']}, {len(run.rows)} "
+        f"{'rows' if meta.get('baseline') or router_only else 'answers'} "
         f"({sum(1 for r in run.rows if r.error)} failed)",
-        "",
-        "Bold marks the best strategy in each column. Evidence recall is the share of the "
-        "exact evidence phrases found in the passages given to the model; MRR uses the first "
-        "passage holding any of them.",
     ]
-    if not meta["retrieval_only"] and meta.get("judge"):
+    baseline = meta.get("baseline")
+    if baseline:
+        names = ", ".join(LABELS.get(s, s) for s in baseline["strategies"])
+        parts.append(
+            f"- {names}: from the earlier run in `{baseline['path']}` ({baseline['date']}, "
+            f"answer model {baseline['chat']}), not re-run."
+        )
+    if router_only:
+        parts.append(
+            "- Router only: no new answers. "
+            + (
+                "Auto's scores are projected: each question takes the baseline's scores for "
+                "the strategy the router picked."
+                if projected
+                else "Only the routing is scored."
+            )
+        )
+    if metrics:
+        parts += [
+            "",
+            "Bold marks the best strategy in each column. Evidence recall is the share of the "
+            "exact evidence phrases found in the passages given to the model; MRR uses the "
+            "first passage holding any of them.",
+        ]
+    if any(m.key == "coverage" for m in metrics):
         parts.append(
             "Faithfulness is the share of the answer's claims the passages support; coverage "
             "is the share of the question's key points the answer makes (both graded by the "
@@ -153,11 +191,13 @@ def to_markdown(run: EvalRun) -> str:
         parts += ["", f"## {metric.title}", "", markdown_table(run, metric)]
 
     rows = [r for r in run.rows if not r.error]
+    if router_only and not projected:
+        rows = []
     lat = {s: median(r.latency_ms for r in rows if r.strategy == s) for s in meta["strategies"]}
     tokens = {
         s: median(r.input_tokens for r in rows if r.strategy == s) for s in meta["strategies"]
     }
-    parts += [
+    cost: list[str] = [
         "",
         "## Cost",
         "",
@@ -173,7 +213,9 @@ def to_markdown(run: EvalRun) -> str:
         else:
             latency = f"{value / 1000:.1f} s"
         tok = f"{tokens[s]:,.0f}" if tokens[s] and not meta["retrieval_only"] else "n/a"
-        parts.append(f"| {LABELS.get(s, s)} | {latency} | {tok} |")
+        cost.append(f"| {LABELS.get(s, s)} | {latency} | {tok} |")
+    if rows:
+        parts += cost
 
     router = router_summary(run.rows)
     if router:
@@ -186,6 +228,15 @@ def to_markdown(run: EvalRun) -> str:
             "theme: graph global). Decided by: "
             + ", ".join(f"{m} {n}" for m, n in router["methods"].items())
             + ".",
+        ]
+        if router["type_accuracy"] is not None:
+            parts += [
+                "",
+                f"It classified {router['type_accuracy'] * 100:.0f}% as their labelled type, "
+                f"hedged {router['hedged'] * 100:.0f}% as mixed (fused), and sent "
+                f"{router['to_vector']} multi-hop or theme questions to vector search.",
+            ]
+        parts += [
             "",
             "| Question type | Routed to | Questions |",
             "| --- | --- | ---: |",
@@ -193,9 +244,9 @@ def to_markdown(run: EvalRun) -> str:
         for key, n in router["confusion"].items():
             kind, mode = key.split("->")
             parts.append(f"| {TYPE_LABELS[kind]} | {LABELS.get(mode, mode)} | {n} |")
-        headline = metrics[-1]
-        gap = oracle_gap(run, headline)
-        if gap.get("auto") is not None:
+        headline = metrics[-1] if metrics else None
+        gap = oracle_gap(run, headline) if headline else {}
+        if headline and gap.get("auto") is not None:
             parts += [
                 "",
                 f"{headline.title}: Auto {_fmt(gap['auto'], headline.percent)}, best single "

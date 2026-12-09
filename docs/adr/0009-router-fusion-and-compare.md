@@ -41,3 +41,31 @@ to see why one was picked and override it.
   expected for each question type and how close `AUTO` gets to the best strategy per
   question ([ADR 0010](0010-evals-and-quality-gate.md)).
 - A learned router trained on eval results stays a stretch goal.
+
+## Update (2026-12-09): hedge to fused
+
+The first full eval (MacBook Air M1, qwen3:4b) showed that a wrong route costs more in one
+direction:
+
+- Fused answered facts as well as vector did (100% coverage), and lost little elsewhere.
+- Multi-hop and theme questions sent to vector search lost key points.
+
+The router sent 4 of the 16 multi-hop and theme questions to vector search. So the router
+now hedges towards fused:
+
+- The prompt defines each type more strictly, gives examples from other documents, and
+  says "mixed" (fused) when in doubt.
+- New wording signals: two-part questions, "what does the report say about", "main/biggest
+  ...s", "help", "role", "involved".
+- The rules default to mixed instead of fact when no wording settles the question.
+- A model answer that the rules contradict is changed to mixed: "fact" for a two-part
+  question, for one that names two or more graph entities, or for one with theme wording,
+  and "theme" for a question that names two or more entities.
+
+The goal is for Auto to beat always using fused (82% coverage in that run). A perfect
+router reached 85% there.
+
+The signals and examples were chosen after looking at the eval set's misses. A held-out
+set (`saltmarsh-heldout.yaml`, 18 questions written afterwards and not used for tuning)
+checks that they generalise.
+
