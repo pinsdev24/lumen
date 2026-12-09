@@ -55,28 +55,30 @@ question, and shows the trade-off in a side-by-side compare mode with measured s
 
 ## A tour
 
-**Ask.** The router picks a strategy and says why. The answer streams in with numbered
-citations; clicking one opens its passage, highlighted, in the PDF. The retrieval
-inspector below shows every candidate with its vector, keyword, fused and rerank scores,
-including the ones that were not used.
+Click a screen to open it full size.
 
-![A vector answer with its routing decision, citations, the cited passage highlighted in the PDF, and the retrieval inspector](docs/images/ask-answer.png)
-
-**Graph answers** draw the part of the knowledge graph they used: the entities found from
-the question, the relations walked, and the community reports read.
-
-![A graph local answer with its path through the knowledge graph](docs/images/ask-answer-path.png)
-
-**Compare** answers one question with up to four strategies side by side and measures
-time to first token, retrieval time, tokens, citations and shared passages.
-
-![One question answered by vector, graph global and fused retrieval side by side](docs/images/compare.png)
-
-**Pipeline** shows each ingestion stage as it runs, then replays the recorded run: the
-outline found by the parser, both chunking strategies, every entity merge, the
-communities and their reports.
-
-![The pipeline view: vector index stages on the left, knowledge graph stages on the right](docs/images/pipeline-view.png)
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/images/ask-answer.png"><img alt="A vector answer with its routing decision, citations, the cited passage highlighted in the PDF, and the retrieval inspector" src="docs/images/thumbs/ask-answer.png"></a>
+      <br><b>Ask.</b> The router picks a strategy and says why. Citations open their passage, highlighted in the PDF, and the retrieval inspector shows every candidate's scores.
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/images/ask-answer-path.png"><img alt="A graph local answer with its path through the knowledge graph" src="docs/images/thumbs/ask-answer-path.png"></a>
+      <br><b>Graph answers</b> draw the part of the knowledge graph they used: entities, relations walked and community reports read.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/images/compare.png"><img alt="One question answered by vector, graph global and fused retrieval side by side" src="docs/images/thumbs/compare.png"></a>
+      <br><b>Compare</b> answers one question with up to four strategies and measures time to first token, tokens, citations and shared passages.
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/images/pipeline-view.png"><img alt="The pipeline view: vector index stages on the left, knowledge graph stages on the right" src="docs/images/thumbs/pipeline-view.png"></a>
+      <br><b>Pipeline</b> shows each ingestion stage live, then replays the run: outline, both chunkings, entity merges, communities.
+    </td>
+  </tr>
+</table>
 
 ## Architecture
 
