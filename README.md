@@ -3,16 +3,29 @@
 **A glass-box RAG engine.** Upload a PDF and watch every stage of the pipeline run live.
 Lumen builds two indexes from the same document, a vector index and a knowledge graph,
 then routes each question to vector RAG, GraphRAG, or both, and cites every claim back
-to a highlighted passage.
+to a highlighted passage in the PDF.
 
-> Status: **M4, router and evals.** Upload a PDF and watch it get parsed, chunked,
-> embedded, indexed and turned into a knowledge graph. Ask a question and a router picks
-> vector RAG, graph local search, graph global search or a fusion of both, and says why.
-> Every answer streams in with citations that open the exact passage in the PDF. Compare
-> mode runs the strategies side by side, and an eval suite measures each one on tagged
-> questions. A cost-capped public demo lands in M5. See the [roadmap](#roadmap).
+[![CI](https://github.com/pinsdev24/lumen/actions/workflows/ci.yml/badge.svg)](https://github.com/pinsdev24/lumen/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-![The knowledge graph explorer with a community selected](docs/images/graph-explorer.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/graph-explorer-dark.png">
+  <img alt="The knowledge graph explorer with one community selected and its report alongside" src="docs/images/graph-explorer.png">
+</picture>
+
+- **Two retrieval engines over one document.** Hybrid vector search (pgvector + full-text,
+  fused with RRF, reranked by a cross-encoder) and an in-house GraphRAG (entity
+  extraction, entity resolution, Leiden communities, local and global search on Neo4j).
+- **A router per question.** Specific facts go to vector search, questions that connect
+  named things go to graph local search, questions about the whole document go to graph
+  global search, and anything unclear gets both, fused. The UI shows why.
+- **Nothing hidden.** Every pipeline stage streams its progress and output. Every answer
+  shows the passages it used, the score each one got at each retrieval step, the path it
+  took through the graph, and how long each step took.
+- **Measured, not claimed.** An eval suite scores each strategy on tagged questions, and
+  CI fails if retrieval quality drops.
+- **Runs locally for free.** `docker compose` and Ollama, no API key. Claude or any
+  OpenAI-compatible model is one environment variable away.
 
 ## Why two retrieval strategies
 
@@ -20,6 +33,168 @@ Vector RAG is strong on specific, detailed questions. GraphRAG is strong on mult
 questions and themes that span a whole document
 ([Han et al., 2025](https://arxiv.org/abs/2502.11371)). Lumen runs both, picks per
 question, and shows the trade-off in a side-by-side compare mode with measured scores.
+
+| Question | Example | Strategy |
+| --- | --- | --- |
+| A specific fact | "What did the restoration cost?" | Vector |
+| How named things connect | "How is the chair connected to the sensor grant?" | Graph: local |
+| Themes across the document | "What are the main risks?" | Graph: global |
+| Unclear or mixed | "Why did he step back, and what happened next?" | Fused |
+
+## A tour
+
+**Ask.** The router picks a strategy and says why. The answer streams in with numbered
+citations; clicking one opens its passage, highlighted, in the PDF. The retrieval
+inspector below shows every candidate with its vector, keyword, fused and rerank scores,
+including the ones that were not used.
+
+![A vector answer with its routing decision, citations, the cited passage highlighted in the PDF, and the retrieval inspector](docs/images/ask-answer.png)
+
+**Graph answers** draw the part of the knowledge graph they used: the entities found from
+the question, the relations walked, and the community reports read.
+
+![A graph local answer with its path through the knowledge graph](docs/images/ask-answer-path.png)
+
+**Compare** answers one question with up to four strategies side by side and measures
+time to first token, retrieval time, tokens, citations and shared passages.
+
+![One question answered by vector, graph global and fused retrieval side by side](docs/images/compare.png)
+
+**Pipeline** shows each ingestion stage as it runs, then replays the recorded run: the
+outline found by the parser, both chunking strategies, every entity merge, the
+communities and their reports.
+
+![The pipeline view: vector index stages on the left, knowledge graph stages on the right](docs/images/pipeline-view.png)
+
+## Architecture
+
+The API takes uploads and questions and relays live events. A worker does the work:
+ingestion jobs build both indexes, answer jobs route, retrieve and generate. Every step
+publishes events to a Redis Stream that the browser follows over a GraphQL subscription.
+
+```mermaid
+flowchart LR
+    browser["Browser<br/>Next.js, urql, pdf.js"]
+    api["API<br/>FastAPI + Strawberry GraphQL"]
+    redis[("Redis<br/>arq job queue<br/>event stream per run and question")]
+    worker["Worker<br/>arq: pipeline and answer jobs"]
+    pg[("Postgres 16 + pgvector<br/>documents, chunks, vectors,<br/>full-text, runs, questions")]
+    neo[("Neo4j 5<br/>entities, relations,<br/>communities, entity vectors")]
+    llm["Models<br/>Ollama by default,<br/>Claude or OpenAI-compatible"]
+
+    browser -- "queries, mutations (HTTP)<br/>subscriptions (WebSocket)" --> api
+    browser -- "PDF upload and download (REST)" --> api
+    api -- "enqueue jobs" --> redis
+    redis -- "jobs" --> worker
+    worker -- "events" --> redis
+    redis -- "events" --> api
+    api -- "reads" --> pg
+    api -- "reads" --> neo
+    worker -- "chunks, vectors, answers" --> pg
+    worker -- "knowledge graph" --> neo
+    worker -- "embed, extract, answer" --> llm
+```
+
+### Ingestion: one PDF, two indexes
+
+Vector stages run first, so the document answers vector questions while the slower graph
+is still being built.
+
+```mermaid
+flowchart LR
+    pdf["PDF<br/>stored by SHA-256"] --> parse["Parse<br/>blocks, headings,<br/>page boxes"]
+    parse --> chunk["Chunk<br/>fixed windows and<br/>structure-aware sections"]
+
+    subgraph vector ["Vector index (Postgres)"]
+        direction LR
+        embed["Embed<br/>heading path + text"] --> index["Index<br/>HNSW + GIN"]
+    end
+
+    subgraph kg ["Knowledge graph (Neo4j)"]
+        direction LR
+        extract["Extract<br/>entities and relations<br/>per chunk"] --> resolve["Resolve<br/>merge duplicate<br/>entities"]
+        resolve --> communities["Communities<br/>Leiden, two levels"]
+        communities --> summarize["Summarize<br/>a report per<br/>community"]
+    end
+
+    chunk --> embed
+    index -- "document ready:<br/>vector answers work" --> extract
+    summarize --> ready["graph ready:<br/>graph answers work"]
+```
+
+### Answering: route, retrieve, generate
+
+```mermaid
+flowchart TD
+    q["Question"] --> mode{"Mode?"}
+    mode -- "Auto" --> router["Router<br/>wording signals + entity names from the graph,<br/>then a small model call; rules as fallback"]
+    mode -- "chosen by the reader" --> retrieve
+    router -- "fact" --> V["Vector"]
+    router -- "multi-hop" --> L["Graph: local"]
+    router -- "theme" --> G["Graph: global"]
+    router -- "mixed or unsure" --> F["Fused"]
+    V --> retrieve["Numbered passages<br/>(Postgres chunks, whatever the strategy)"]
+    L --> retrieve
+    G --> retrieve
+    F --> retrieve
+    retrieve --> gen["LLM, streamed token by token"]
+    gen --> check["Citation check<br/>each [n] must match a passage"]
+    check --> answer["Answer with citations,<br/>scores, path and timings stored"]
+```
+
+### Vector RAG and GraphRAG side by side
+
+All four strategies end in the same place: numbered chunks from Postgres. That is why
+citations, PDF highlights, the inspector, compare mode and the evals work the same way
+for every strategy.
+
+```mermaid
+flowchart TB
+    q["Question"]
+
+    subgraph V ["Vector: hybrid search"]
+        direction TB
+        v1["Dense: pgvector cosine<br/>+ keyword: Postgres full-text"] --> v2["RRF fusion, k = 60"]
+        v2 --> v3["Cross-encoder rerank"]
+    end
+
+    subgraph L ["Graph: local search"]
+        direction TB
+        l1["Nearest entities<br/>(Neo4j vector index)"] --> l2["Strongest relations,<br/>neighbours, communities"]
+        l2 --> l3["Chunks that mention them"]
+    end
+
+    subgraph G ["Graph: global search"]
+        direction TB
+        g1["Top-level community reports"] --> g2["Map: the model scores<br/>each report's points"]
+        g2 --> g3["Reduce: best points as notes,<br/>chunks behind the best communities"]
+    end
+
+    q --> v1
+    q --> l1
+    q --> g1
+    v3 --> F["Fused: both lists<br/>merged with RRF"]
+    l3 --> F
+    v3 --> P["Numbered passages (Postgres chunks)<br/>same prompt, citations and highlights"]
+    l3 --> P
+    g3 --> P
+    F --> P
+```
+
+| Layer | Choice | Why |
+| --- | --- | --- |
+| API | FastAPI, Strawberry GraphQL | Nested graph queries and live subscriptions ([ADR 0002](docs/adr/0002-graphql-with-subscriptions.md)) |
+| Jobs and events | arq on Redis, a Redis Stream per run | A late or reconnecting browser still gets every event ([ADR 0003](docs/adr/0003-event-streams-per-run.md)) |
+| Storage | Postgres 16 + pgvector + full-text, Neo4j 5 | One store per shape of data ([ADR 0001](docs/adr/0001-postgres-and-neo4j.md)) |
+| Retrieval | Dense + keyword, RRF, fastembed cross-encoder (ONNX) | Hybrid recall, precise ranking, small image ([ADR 0007](docs/adr/0007-hybrid-retrieval-and-cited-answers.md)) |
+| GraphRAG | Built in-house, Leiden via networkx | Every step visible and permissively licensed ([ADR 0004](docs/adr/0004-graphrag-built-in-house.md), [ADR 0008](docs/adr/0008-graphrag-pipeline-and-search.md)) |
+| Models | Ollama by default; Claude or OpenAI-compatible by env var | Free to run, easy to upgrade ([ADR 0005](docs/adr/0005-local-models-by-default.md)) |
+| Observability | OpenTelemetry, Jaeger | One trace per answer and per run ([ADR 0011](docs/adr/0011-tracing.md)) |
+| Frontend | Next.js, TypeScript, urql, GraphQL Codegen, Tailwind, pdf.js, d3 | Typed end to end from the schema ([ADR 0012](docs/adr/0012-ui-design-system.md)) |
+
+More detail, including every event the browser receives, is in
+[docs/architecture.md](docs/architecture.md). Each significant decision has an
+[architecture decision record](docs/adr/).
 
 ## Quick start
 
@@ -38,37 +213,19 @@ make models               # pulls the local models into Ollama, once (a few GB)
 | GraphQL API and playground | http://localhost:8000/graphql |
 | Neo4j Browser | http://localhost:7474 |
 
-Drop a PDF on the home page to watch each stage stream live. Vector stages finish first,
-so you can ask questions while the graph is still being built. In the **Ask** tab the
-default mode is **Auto**: the router reads the question and picks **Vector** for specific
-facts, **Graph: local** for how named things connect, **Graph: global** for themes across
-the document, or **Fused** (vector and graph passages merged) when the question is
-mixed. You can also pick a mode yourself. Click a citation to see its passage highlighted
-in the PDF, and read the router's reason, the retrieval inspector and, for graph answers,
-the answer path to see why each passage was used. **Compare** answers one question with
-up to four strategies side by side and measures them. **Graph** explores the entities,
-relations and communities, **Pipeline** replays the ingestion run and **Chunks** browses
-both chunking strategies.
-
-To answer with Claude instead of the local model, set `LLM_PROVIDER=anthropic` and
-`ANTHROPIC_API_KEY` in `.env` (any OpenAI-compatible server works too, see
-[`.env.example`](.env.example)).
-
-![One question answered by three strategies side by side, with the router's reason and measured differences](docs/images/compare.png)
-
-![A graph local answer with its path through the graph and the cited passage](docs/images/ask-answer-path.png)
-
-![Pipeline view of an uploaded PDF](docs/images/pipeline-view.png)
-
-From the command line:
+Drop a PDF on the home page, or use the sample in [`samples/`](samples/). You can ask
+questions as soon as the vector stages finish. From the command line:
 
 ```bash
 curl -F "file=@paper.pdf" http://localhost:8000/api/documents
 ```
 
-`make help` lists every command.
+To answer with Claude instead of the local model, set `LLM_PROVIDER=anthropic` and
+`ANTHROPIC_API_KEY` in `.env` (any OpenAI-compatible server works too, see
+[`.env.example`](.env.example)). `make help` lists every command.
 
-### Ollama installed on your machine (faster on a Mac)
+<details>
+<summary><strong>Using Ollama installed on your machine (faster on a Mac)</strong></summary>
 
 Docker on a Mac can't use the Apple GPU, so the Ollama container runs on the CPU. If you
 have [Ollama](https://ollama.com/download) installed natively, Lumen can use it instead:
@@ -83,8 +240,8 @@ make eval                  # the eval also uses it
 The containers reach it at `http://host.docker.internal:11434` (`make check-ollama` tests
 that it is running). Each command also takes the setting inline, as in
 `make up LUMEN_OLLAMA=host`. Both use port 11434, so run `make down` and stop one Ollama
-before starting the other. Model names come from
-`OLLAMA_CHAT_MODEL` and `OLLAMA_EMBED_MODEL` in `.env`.
+before starting the other. Model names come from `OLLAMA_CHAT_MODEL` and
+`OLLAMA_EMBED_MODEL` in `.env`.
 
 Models are stored wherever your Ollama server keeps them, so a custom `OLLAMA_MODELS`
 location (an external disk, for example) works as is. The Ollama Mac app doesn't read
@@ -93,50 +250,15 @@ app the variable with `launchctl setenv OLLAMA_MODELS "$OLLAMA_MODELS"` and rest
 ([Ollama FAQ](https://docs.ollama.com/faq)). On Linux, Ollama must listen on more than
 localhost for containers to reach it (`OLLAMA_HOST=0.0.0.0`).
 
+</details>
+
 ## Measuring each strategy
 
-`make eval` asks 24 questions about a sample document in every strategy (Auto, Vector,
-Graph: local, Graph: global, Fused) and scores them. The questions are tagged as specific
-facts, multi-hop links or whole-document themes, and each lists the exact evidence
-phrases a good set of passages contains and the key points a complete answer makes.
-The sample is an original text written for Lumen
-([`samples/`](samples/src/saltmarsh-annual-report.md)), so the evidence is exact and the
-licence is the project's own.
-
-| Metric | What it measures |
-| --- | --- |
-| Evidence recall@k, MRR | Did retrieval find the passages that hold the answer, and how high? Deterministic. |
-| Faithfulness | Share of the answer's claims that its passages support (graded by a judge model). |
-| Key-point coverage | Share of the expected key points the answer makes (judge model). |
-| Router accuracy | How often Auto picks the strategy expected for the question type, and how close it gets to the best strategy per question. |
-| Latency, tokens | The cost of each strategy. |
-
-```bash
-make up && make models    # once (LUMEN_OLLAMA=host to use Ollama on your machine)
-make eval                 # every strategy: backend/evals/results/saltmarsh.{md,json}
-make eval-auto            # Auto only, next to the other strategies from the last full run
-make eval-router          # routing only, with projected scores: a minute or two
-```
-
-It runs on the local models at no cost, but slowly: the full run (120 answers plus their
-grading) took more than six hours on a MacBook Air M1. After a router change,
-`make eval-auto` answers only the 24 Auto questions (about a fifth of the time) and
-reuses the indexed document and graph. Its report puts the new Auto scores next to the
-other strategies from the last full run. `make eval-router` only routes the questions.
-Each one gets the scores that the last full run measured for the strategy the router now
-picks. This is an estimate, but it shows within a minute or two whether a change helps.
-`make eval-router EVAL_SET=evals/sets/saltmarsh-heldout.yaml` routes 18 held-out questions
-that were not used to tune the router. Partial runs write their own files
-(`saltmarsh-auto.md`, `saltmarsh-router.md`), so the full run stays as the baseline.
-CI runs a retrieval-only version on every pull request and fails if vector
-retrieval drops below [`evals/thresholds.yaml`](backend/evals/thresholds.yaml)
-(`make eval-gate` locally). Design: [ADR 0010](docs/adr/0010-evals-and-quality-gate.md).
-
-### Results
-
-These scores come from one run on a MacBook Air M1, with qwen3:4b as both the answer model
-and the judge, nomic-embed-text embeddings, and Ollama running natively. The full report is
-in [`backend/evals/results/saltmarsh.md`](backend/evals/results/saltmarsh.md).
+`make eval` asks 24 tagged questions (specific facts, multi-hop links, whole-document
+themes) about an [original sample report](samples/src/saltmarsh-annual-report.md) in
+every strategy, and scores retrieval (evidence recall@k, MRR), answers (faithfulness and
+key-point coverage, graded by a judge model) and the router. One run on a MacBook Air M1,
+with qwen3:4b as both the answer model and the judge:
 
 | Strategy | Evidence recall@6 | MRR | Faithfulness | Key-point coverage | Median latency |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -146,79 +268,18 @@ in [`backend/evals/results/saltmarsh.md`](backend/evals/results/saltmarsh.md).
 | Graph: global | 57% | 0.55 | 75% | 58% | 192 s |
 | Fused | **86%** | 0.79 | **100%** | **82%** | 83 s |
 
-Key-point coverage by question type:
-
-| Strategy | Fact | Multi-hop | Theme |
-| --- | ---: | ---: | ---: |
-| Auto (router) | **100%** | 46% | 68% |
-| Vector | **100%** | 75% | 60% |
-| Graph: local | 75% | **83%** | 68% |
-| Graph: global | 38% | 67% | **71%** |
-| Fused | **100%** | 76% | **71%** |
-
-How to read these numbers:
-
-- **Fused is the best single strategy.** It has the highest recall and coverage, and its
-  faithfulness is 100%. Vector is close behind and is the fastest.
+- **Fused is the best single strategy**, and vector is close behind and the fastest.
 - **Each graph mode wins where it was designed to.** Graph local has the best multi-hop
-  coverage (83% against 75% for vector). Graph global has the best MRR on theme questions
-  (0.72) and ties fused for theme coverage. On fact questions graph global is weak: 38%
-  coverage, and many unsupported claims, because a theme summary is no substitute for the
-  passage that holds a figure. It is also the slowest mode.
-- **The router is useful but not yet better than always using fused.** It picked the
-  expected strategy for 79% of the questions: every fact question, 5 of 8 multi-hop
-  questions and 6 of 8 theme questions. A perfect router (fact → vector, multi-hop → graph
-  local, theme → graph global) would reach 85% coverage, against 82% for always using fused.
-  Picking the best strategy for each question with hindsight would reach 95%, so the room
-  is in routing.
-- **One run with a 4B judge is noisy.** With 8 questions per type, one question moves a
-  type's score by 12 points. Auto and the mode it picked were also run separately on the
-  same question, and their coverage scores disagreed on 8 of 24 questions. Read
-  differences of a few points as ties.
-- **Latency reflects the hardware.** Median answers take more than a minute on an M1 Air,
-  even with qwen3's thinking mode already off. Graph global sends about 2.5 times as many
-  input tokens as vector.
+  coverage (83% against 75% for vector); graph global ties fused on theme questions but is
+  weak on facts.
+- **The router has room to grow.** After it was changed to hedge to fused when unsure,
+  96% of questions go to the strategy expected for their type (up from 79%), and Auto's
+  retrieval MRR (0.89) is now the best of any strategy.
 
-#### After the router change
-
-The router now hedges to fused when it is unsure ([ADR 0009](docs/adr/0009-router-fusion-and-compare.md)).
-It was then re-run on the same machine
-([router only](backend/evals/results/history/2026-12-09-saltmarsh-router.md),
-[Auto answers](backend/evals/results/history/2026-12-09-saltmarsh-auto.md)):
-
-- **Routing improved.** 96% of questions now go to the strategy expected for their type,
-  up from 79%. No multi-hop or theme question goes to vector search any more (4 did
-  before).
-- **Auto's retrieval is now the best of any strategy.** Its MRR is 0.89, against 0.86 for
-  vector and 0.79 for fused. Retrieval is deterministic: the new run found the same
-  passages as the earlier run for each of the 24 questions.
-- **The answer scores do not show the improvement.** Scored with the earlier run's answers
-  for the strategies it now picks, Auto would reach 85% key-point coverage, ahead of
-  fused's 82%. Its own new answers scored 69%. The paired difference from fused is
-  −13 points, with a 95% interval of −27 to −1 over questions. These answers came from
-  exactly the same passages, so the gap lies in answering and grading, not in routing.
-
-Two things about how the answers were produced can explain the gap. The first is
-confirmed, but how much of the gap each one causes has not been measured:
-
-- **Ollama's context window.** Below 24 GB of GPU memory (an M1 Air, or a CPU container),
-  Ollama's default context is 4k tokens. Graph and fused prompts are about 3,200 tokens at
-  the median, so a long answer runs past the window. Ollama then drops part of the prompt
-  without any error, and a long prompt loses its system prompt and first passages. Lumen
-  now sets the window explicitly (`OLLAMA_NUM_CTX`, default 8k) and logs a warning when a
-  request may not fit. It did happen during these runs: Ollama's server log on that Mac
-  shows `truncating input prompt` 11 times. That line only covers prompts cut on input,
-  and the log does not say which questions were affected.
-- **Sampling noise.** Answers are sampled at temperature 0.2, and the 4B model also does
-  the grading. Evals now fix the sampling seed, so the same passages give the same answer
-  from run to run. The report checks this ("Repeatability") and gives the paired interval
-  above, so a difference that this eval can't resolve is labelled as such.
-
-None of the numbers above use these fixes. The next full run will show whether Auto beats
-fused once the answers are no longer cut short.
-
-The retrieval part also runs in CI (vector only, CPU embeddings, no reranker), with
-similar numbers: recall@6 is 100% for facts, 94% for multi-hop and 68% for themes.
+The full analysis, the scores per question type, what changed after the router update and
+the caveats of a single run with a 4B judge are in [docs/evals.md](docs/evals.md). CI runs
+the retrieval part on every pull request and fails below
+[`evals/thresholds.yaml`](backend/evals/thresholds.yaml).
 
 ## Tracing
 
@@ -229,26 +290,25 @@ every pipeline run another, with a span per stage. Open http://localhost:16686 a
 
 ![A fused answer's trace in Jaeger: vector and graph retrieval run in parallel before generation](docs/images/trace.png)
 
-## Architecture
+## Repository layout
 
 ```
-Next.js ──GraphQL──▶ FastAPI + Strawberry ──▶ Redis (arq jobs + event streams) ──▶ worker
-                          │                                                    │
-                          └──▶ Postgres + pgvector  ◀──── chunks, vectors ─────┤
-                          └──▶ Neo4j                ◀──── knowledge graph ─────┘
+backend/            Python 3.12, uv
+  app/api/          GraphQL schema (Strawberry) and the REST upload route
+  app/pipeline/     parse, chunk, embed, index, and the graph stages
+  app/retrieval/    dense + keyword search, RRF, cross-encoder rerank
+  app/graph/        extraction, entity resolution, communities, Neo4j store, graph search
+  app/router/       per-question strategy choice
+  app/generation/   prompts, streaming answers, citation checks
+  app/providers/    Ollama, Claude, OpenAI-compatible, fastembed
+  app/workers/      arq worker and pipeline runner
+  app/evals/        eval runner, judge, metrics, reports
+  evals/            eval sets, thresholds, results
+frontend/           Next.js, TypeScript, urql; one folder per feature in src/features/
+docs/               architecture, evals, ADRs, screenshots
+samples/            the sample report (Markdown source and PDF)
+schema.graphql      the exported GraphQL schema the frontend types are generated from
 ```
-
-Details in [docs/architecture.md](docs/architecture.md); reasoning in
-[docs/adr](docs/adr/).
-
-| Layer | Choice |
-| --- | --- |
-| API | FastAPI, Strawberry GraphQL (subscriptions over WebSocket) |
-| Jobs | arq on Redis, one event stream per run |
-| Storage | Postgres 16 + pgvector + full-text; Neo4j 5 for the graph |
-| Retrieval | Dense + keyword, RRF, fastembed cross-encoder (ONNX) |
-| Models | Ollama by default; Claude or OpenAI-compatible by env var |
-| Frontend | Next.js, TypeScript, urql, GraphQL Codegen, Tailwind, pdf.js |
 
 ## Development
 
@@ -259,19 +319,9 @@ make lint                                  # ruff, mypy, eslint, tsc
 make schema                                # after changing the GraphQL schema
 ```
 
-The GraphQL schema is exported to [`schema.graphql`](schema.graphql). A backend test
-fails if it drifts from the code, and the frontend generates its types from it.
-
-## Roadmap
-
-| Milestone | Delivers | Gate |
-| --- | --- | --- |
-| M0 Foundations | Monorepo, compose stack, CI, GraphQL and DB schema | `make up` runs every service |
-| M1 Live pipeline | Parse, chunk, embed, index; live pipeline view | Upload a PDF and watch every stage |
-| M2 Vector RAG | Hybrid search, RRF, reranker, streaming cited answers | Citations open the right passage |
-| M3 GraphRAG | Extraction, entity resolution, Leiden, local and global search | Graph explorer shows the answer path |
-| M4 Router and evals | Router, fusion, compare mode, per-strategy evals, OpenTelemetry traces | README shows where each strategy wins |
-| M5 Ship | Cost-capped demo mode, deploy, video | Public demo link |
+A backend test fails if [`schema.graphql`](schema.graphql) drifts from the code, and the
+frontend generates its types from it. New tables need an Alembic migration; CI runs
+`alembic check`.
 
 ## License
 

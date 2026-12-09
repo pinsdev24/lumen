@@ -3,20 +3,20 @@
 Lumen is one ingestion pipeline that builds two indexes, and one query path that picks
 between them.
 
-```
- Browser (Next.js) ── GraphQL: queries, mutations, subscriptions ──▶ API (FastAPI + Strawberry)
-                                                                      │  enqueue        ▲ events
-                                                                      ▼                 │
-                                                          Redis (arq queue + event streams)
-                                                                      │  job            ▲ events
-                                                                      ▼                 │
-                                                          Pipeline worker (arq)
-                       parse → chunk → embed → index → extract graph → resolve → communities → summarize
-                                        │                         │
-                                        ▼                         ▼
-                              Postgres + pgvector             Neo4j
-                       documents, chunks, vectors,     entities, relations,
-                       full-text, runs, events         communities (cite chunk ids)
+```mermaid
+flowchart TB
+    browser["Browser (Next.js)"] -- "GraphQL: queries, mutations,<br/>subscriptions" --> api["API (FastAPI + Strawberry)"]
+    api -- "enqueue" --> redis[("Redis<br/>arq queue + event streams")]
+    redis -- "events" --> api
+    redis -- "job" --> worker["Worker (arq)"]
+    worker -- "events" --> redis
+    subgraph stages ["Pipeline stages"]
+        direction LR
+        parse --> chunk --> embed --> index --> extract["extract graph"] --> resolve --> communities --> summarize
+    end
+    worker --> stages
+    stages -- "documents, chunks, vectors,<br/>full-text, runs, events" --> pg[("Postgres + pgvector")]
+    stages -- "entities, relations,<br/>communities (cite chunk ids)" --> neo[("Neo4j")]
 ```
 
 ## Ingestion
@@ -52,13 +52,18 @@ and replays a finished one from `run.events`; both fold events through the same 
 publishes the question's events to its own Redis Stream, which the browser follows over
 the `questionEvents` subscription.
 
-```
-question ─▶ embed ─┬─▶ dense: pgvector cosine (HNSW)      ─┐
-                   └─▶ keyword: ts_rank_cd over tsvector  ─┴─▶ RRF (k = 60) ─▶ cross-encoder rerank
-                                                                                   │ top k
-                   answer with [n] citations ◀── LLM (streamed) ◀── numbered passages
-                          │
-                          └─▶ citation check: each [n] maps to a passage, others are flagged
+```mermaid
+flowchart LR
+    q["question"] --> e["embed"]
+    e --> d["dense: pgvector cosine (HNSW)"]
+    q --> k["keyword: ts_rank_cd over tsvector"]
+    d --> rrf["RRF (k = 60)"]
+    k --> rrf
+    rrf --> rr["cross-encoder rerank"]
+    rr -- "top k" --> p["numbered passages"]
+    p --> llm["LLM (streamed)"]
+    llm --> a["answer with [n] citations"]
+    a --> c["citation check: each [n] maps<br/>to a passage, others are flagged"]
 ```
 
 | Event | Carries |
@@ -80,13 +85,21 @@ Reasoning: [ADR 0007](adr/0007-hybrid-retrieval-and-cited-answers.md).
 returning numbered Postgres chunks, so citations, highlights and the inspector work the
 same way:
 
-```
-GRAPH_LOCAL:  question ─▶ embed ─▶ Neo4j vector index: nearest entities (seeds)
-                                    ─▶ strongest relations, neighbours, their communities
-                                    ─▶ chunks scored by seed similarity + relation weight
-GRAPH_GLOBAL: question ─▶ map: scored points from each theme's report (concurrent)
-                                    ─▶ best points as notes, chunks behind the best themes
-both:         numbered passages + graph notes (not citable) ─▶ LLM ─▶ checked [n] citations
+```mermaid
+flowchart LR
+    subgraph local ["GRAPH_LOCAL"]
+        direction LR
+        l1["embed question"] --> l2["Neo4j vector index:<br/>nearest entities (seeds)"]
+        l2 --> l3["strongest relations,<br/>neighbours, their communities"]
+        l3 --> l4["chunks scored by seed<br/>similarity + relation weight"]
+    end
+    subgraph global ["GRAPH_GLOBAL"]
+        direction LR
+        g1["map: scored points from each<br/>theme's report (concurrent)"] --> g2["best points as notes,<br/>chunks behind the best themes"]
+    end
+    l4 --> both["numbered passages + graph notes<br/>(notes not citable)"]
+    g2 --> both
+    both --> llm["LLM"] --> cit["checked [n] citations"]
 ```
 
 The entities, relations and communities used are stored as the question's `answerPath`
@@ -99,11 +112,13 @@ entity and its neighbourhood in one query.
 `askQuestion` defaults to `AUTO`. Before retrieval the router picks a mode and stores
 its choice as the question's `route`, which the Ask tab shows above the answer:
 
-```
-question ─▶ signals: theme words, multi-hop words, fact words, graph entity names
-         ─▶ model classifies (fact / multi_hop / theme / mixed) with a one-line reason
-            (falls back to the rules if the model fails or ROUTER_METHOD=rules)
-         ─▶ mode, emitted as a ROUTED event
+```mermaid
+flowchart LR
+    q["question"] --> s["signals: theme words, multi-hop words,<br/>fact words, graph entity names"]
+    s --> m["model classifies: fact, multi_hop,<br/>theme or mixed, with a one-line reason"]
+    m -- "model fails or<br/>ROUTER_METHOD=rules" --> r["rules classify"]
+    m --> mode["mode, emitted as a ROUTED event"]
+    r --> mode
 ```
 
 | Question shape | Mode |
@@ -139,7 +154,8 @@ key points) through every mode and writes a JSON and a Markdown report to
 
 CI runs the vector retrieval part on the sample report with a local embedding model
 (fastembed) and fails if it drops below `backend/evals/thresholds.yaml`.
-Reasoning: [ADR 0010](adr/0010-evals-and-quality-gate.md).
+Reasoning: [ADR 0010](adr/0010-evals-and-quality-gate.md). Results and how to read them:
+[evals.md](evals.md).
 
 ### Tracing
 
@@ -150,6 +166,23 @@ for fused) and `generate`, which carries `gen_ai.*` attributes for the model and
 usage. `make up-observability` starts Jaeger on port 16686.
 Reasoning: [ADR 0011](adr/0011-tracing.md).
 
+## Where things live
+
+| Concern | Backend module | Frontend feature |
+| --- | --- | --- |
+| Upload and PDF storage | `app/api/rest.py`, `app/services/storage.py` | `features/upload` |
+| Pipeline runner and events | `app/workers/pipeline.py`, `app/pipeline/publisher.py` | `features/pipeline-view` |
+| Parsing and chunking | `app/pipeline/parsing.py`, `app/pipeline/chunking.py` | `features/chunks` |
+| Vector retrieval | `app/retrieval/` | `features/ask/RetrievalInspector.tsx` |
+| Knowledge graph | `app/graph/` (`extraction`, `resolution`, `communities`, `store`, `search`) | `features/graph`, `features/ask/AnswerPath.tsx` |
+| Router | `app/router/router.py` | `features/ask/RouteCard.tsx` |
+| Answering | `app/generation/answer.py`, `app/generation/prompt.py` | `features/ask` |
+| Compare | `app/services/questions.py` (`compare`) | `features/compare` |
+| Evals | `app/evals/`, `evals/` | |
+| Tracing | `app/observability.py` | |
+
+Every backend package starts with a docstring that explains its part of the flow.
+
 ## Decisions
 
-See [docs/adr](adr/) for the reasoning behind each major choice.
+The reasoning behind each major choice is in an [architecture decision record](adr/README.md).
