@@ -18,7 +18,10 @@ OLLAMA_EMBED_MODEL ?= $(call env_value,OLLAMA_EMBED_MODEL,nomic-embed-text)
 ifeq ($(LUMEN_OLLAMA),host)
   # docker-compose.yml passes this to the backend containers as OLLAMA_BASE_URL.
   export LUMEN_OLLAMA_URL := $(OLLAMA_CONTAINER_URL)
-  UP_FLAGS := --scale ollama=0
+  # Name the services to start, so compose leaves the ollama service out entirely:
+  # --scale ollama=0 still pulled its 2.5 GB image.
+  UP_SERVICES := api worker web
+  OBSERVABILITY_SERVICES := jaeger
   CHECK_OLLAMA := check-ollama
 else ifneq ($(LUMEN_OLLAMA),docker)
   $(error LUMEN_OLLAMA must be "docker" or "host", not "$(LUMEN_OLLAMA)")
@@ -28,14 +31,14 @@ help: ## List the available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
 up: $(CHECK_OLLAMA) ## Build and start the whole stack (web on :3000, API on :8000)
-	$(COMPOSE) up -d --build $(UP_FLAGS)
+	$(COMPOSE) up -d --build $(UP_SERVICES)
 	@echo "Lumen is starting: http://localhost:3000 (GraphQL playground: http://localhost:8000/graphql)"
 
 up-gpu: ## Same as up, with an NVIDIA GPU for Ollama
 	$(COMPOSE) -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
 
 up-observability: $(CHECK_OLLAMA) ## Start the stack plus Jaeger on :16686, with question traces on
-	OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318 $(COMPOSE) --profile observability up -d --build $(UP_FLAGS)
+	OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318 $(COMPOSE) --profile observability up -d --build $(UP_SERVICES) $(OBSERVABILITY_SERVICES)
 	@echo "Traces: http://localhost:16686 (service lumen-worker)"
 
 models: $(CHECK_OLLAMA) ## Pull the local models into Ollama (a few GB, once)
