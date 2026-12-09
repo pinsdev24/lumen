@@ -6,11 +6,9 @@ from typing import Any
 
 import httpx
 
-from app.providers.base import ChatError, ChatMessage, Usage, parse_json_reply
+from app.providers.base import ChatError, ChatMessage, EmbeddingError, Usage, parse_json_reply
 
-
-class EmbeddingError(RuntimeError):
-    pass
+__all__ = ["EmbeddingError", "OllamaChat", "OllamaEmbedder"]
 
 
 class OllamaEmbedder:

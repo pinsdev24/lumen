@@ -18,6 +18,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import StageEvent
+from app.observability import record_failure, set_attributes, tracer
 from app.pipeline.events import PIPELINE_ORDER, EventKind, PipelineEvent, Stage
 from app.pipeline.publisher import publish
 from app.providers.base import ChatModel, Embedder
@@ -112,7 +113,13 @@ async def execute_pipeline(ctx: StageContext, handlers: dict[Stage, StageHandler
     for index, stage in enumerate(PIPELINE_ORDER):
         await ctx.emit(PipelineEvent(run_id=ctx.run_id, stage=stage, kind=EventKind.STARTED))
         try:
-            result = await handlers[stage](ctx)
+            with tracer.start_as_current_span(f"stage.{stage.value}") as span:
+                try:
+                    result = await handlers[stage](ctx)
+                except Exception as exc:
+                    record_failure(span, exc)
+                    raise
+                set_attributes(span, "lumen.output", result)
         except Exception as exc:
             await ctx.emit(
                 PipelineEvent(

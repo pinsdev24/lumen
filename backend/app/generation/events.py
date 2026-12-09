@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field
 
 
 class QuestionEventKind(enum.StrEnum):
-    STATUS = "status"  # a step started: retrieving, reranking, generating
+    STATUS = "status"  # a step started: routing, retrieving, generating
+    ROUTED = "routed"  # the router chose a mode, with its reason
     RETRIEVAL = "retrieval"  # every candidate with its scores
     TOKEN = "token"  # a piece of the answer
     ANSWERED = "answered"  # final answer, citations, timings and usage

@@ -8,8 +8,10 @@ import { API_BASE } from "@/lib/api";
 import { PdfViewer, type Highlight } from "@/features/pdf/PdfViewer";
 import { Answer } from "./Answer";
 import { AnswerPath } from "./AnswerPath";
+import { MODE_LABEL, MODES } from "./modes";
 import { AskQuestion, QuestionHistory } from "./queries";
 import { RetrievalInspector, Timings } from "./RetrievalInspector";
+import { RouteCard } from "./RouteCard";
 import { isActive, passageByNumber, type Candidate } from "./state";
 import { useQuestion } from "./useQuestion";
 
@@ -18,18 +20,6 @@ const SUGGESTIONS = [
   "What are the main conclusions?",
   "Which numbers or figures does it report?",
 ];
-
-const MODES: { value: AnswerMode; label: string; hint: string }[] = [
-  { value: "VECTOR", label: "Vector", hint: "Hybrid search over passages: best for specific facts" },
-  { value: "GRAPH_LOCAL", label: "Graph: local", hint: "Entities and their relations: best for how things connect" },
-  { value: "GRAPH_GLOBAL", label: "Graph: global", hint: "Community reports: best for themes across the document" },
-];
-
-const MODE_LABEL: Record<AnswerMode, string> = {
-  VECTOR: "vector",
-  GRAPH_LOCAL: "graph local",
-  GRAPH_GLOBAL: "graph global",
-};
 
 const STRATEGIES: { value: ChunkStrategy; label: string }[] = [
   { value: "STRUCTURE", label: "Structure-aware chunks" },
@@ -43,7 +33,7 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
   const questionId = search.get("q");
   const [text, setText] = useState("");
   const [strategy, setStrategy] = useState<ChunkStrategy>("STRUCTURE");
-  const [mode, setMode] = useState<AnswerMode>("VECTOR");
+  const [mode, setMode] = useState<AnswerMode>("AUTO");
   const [askError, setAskError] = useState<string | null>(null);
   const [{ fetching: asking }, ask] = useMutation(AskQuestion);
   const [{ data: history }, refetchHistory] = useQuery({
@@ -122,7 +112,7 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <div className="flex overflow-hidden rounded-lg border border-border" role="radiogroup" aria-label="Answer mode">
               {MODES.map((m) => {
-                const disabled = m.value !== "VECTOR" && !graphReady;
+                const disabled = m.graph && !graphReady;
                 return (
                   <button
                     key={m.value}
@@ -141,7 +131,7 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
                 );
               })}
             </div>
-            {mode === "VECTOR" && STRATEGIES.map((s) => (
+            {(mode === "VECTOR" || mode === "FUSED" || mode === "AUTO") && STRATEGIES.map((s) => (
               <button
                 key={s.value}
                 type="button"
@@ -185,10 +175,11 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
                 {streaming
                   ? state.step || "Starting"
                   : state.question?.model
-                    ? `Answered by ${state.question.model} (${state.question.provider}) from ${MODE_LABEL[state.question.mode]} retrieval`
+                    ? `Answered by ${state.question.model} (${state.question.provider}) with ${MODE_LABEL[state.question.mode]} retrieval`
                     : ""}
               </p>
             </header>
+            {state.question && <RouteCard question={state.question} />}
             {state.status === "RETRIEVING" || (state.status === "QUEUED" && !state.answer) ? (
               <div className="space-y-2" aria-label="Loading">
                 <div className="h-3 w-3/4 animate-pulse rounded bg-border" />
@@ -249,7 +240,10 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
                     }`}
                   >
                     {q.text}
-                    {q.mode !== "VECTOR" && <span className="ml-2 text-xs text-muted">{MODE_LABEL[q.mode]}</span>}
+                    <span className="ml-2 text-xs text-muted">
+                      {q.route?.requested === "AUTO" && q.mode !== "AUTO" ? `Auto → ${MODE_LABEL[q.mode]}` : MODE_LABEL[q.mode]}
+                      {q.comparisonId ? " · compared" : ""}
+                    </span>
                     {q.status === "FAILED" && <span className="ml-2 text-xs text-red-600">failed</span>}
                   </button>
                 </li>

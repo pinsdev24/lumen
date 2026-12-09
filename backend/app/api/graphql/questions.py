@@ -20,6 +20,7 @@ AnswerModeEnum = strawberry.enum(AnswerMode, name="AnswerMode")
 QuestionEventKindEnum = strawberry.enum(QuestionEventKind, name="QuestionEventKind")
 
 TIMING_ORDER = [
+    "route",
     "embed_query",
     "dense",
     "keyword",
@@ -30,6 +31,8 @@ TIMING_ORDER = [
     "load_communities",
     "map",
     "load_chunks",
+    "graph_embed_query",
+    "fuse",
     "first_token",
     "generate",
 ]
@@ -113,6 +116,53 @@ class AnswerPath:
         )
 
 
+@strawberry.type(description="Wording and graph signals the router's rules found.")
+class RouteSignals:
+    theme_terms: list[str]
+    multi_hop_terms: list[str]
+    fact_terms: list[str]
+    entities: list[str] = strawberry.field(description="Graph entities the question names.")
+
+
+@strawberry.type(description="How the strategy for a question was chosen.")
+class Route:
+    requested: AnswerModeEnum  # type: ignore[valid-type]
+    mode: AnswerModeEnum  # type: ignore[valid-type]
+    question_type: str | None = strawberry.field(
+        description="fact, multi_hop, theme or mixed; null when the reader chose the mode."
+    )
+    method: str = strawberry.field(description="model, rules, or user (reader's choice).")
+    reason: str
+    signals: RouteSignals
+    error: str | None = strawberry.field(description="Why the router model was not used.")
+    downgraded: bool = strawberry.field(
+        description="A graph mode was chosen but the graph was not ready."
+    )
+    ms: float
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Route | None":
+        if not data:
+            return None
+        signals = data.get("signals") or {}
+        return cls(
+            requested=AnswerMode(data["requested"]),
+            mode=AnswerMode(data["mode"]),
+            question_type=data.get("question_type"),
+            method=str(data.get("method", "")),
+            reason=str(data.get("reason", "")),
+            signals=RouteSignals(
+                theme_terms=list(signals.get("theme_terms", [])),
+                multi_hop_terms=list(signals.get("multi_hop_terms", [])),
+                fact_terms=list(signals.get("fact_terms", [])),
+                entities=list(signals.get("entities", [])),
+            ),
+            error=data.get("error"),
+            downgraded=bool(data.get("downgraded")),
+            ms=float(data.get("ms", 0)),
+        )
+
+
 @strawberry.type(description="One chunk the retrievers returned, with its score at each step.")
 class RetrievalCandidate:
     chunk_id: strawberry.ID
@@ -131,6 +181,12 @@ class RetrievalCandidate:
     rerank_rank: int | None
     rerank_score: float | None
     selected: bool
+    vector_rank: int | None = strawberry.field(
+        description="Fused answers: rank among vector passages."
+    )
+    graph_rank: int | None = strawberry.field(
+        description="Fused answers: rank among graph passages."
+    )
     passage_number: int | None = strawberry.field(
         description="The [n] the answer uses for this chunk, when it was given to the model."
     )
@@ -154,6 +210,8 @@ class RetrievalCandidate:
             rerank_rank=data.get("rerank_rank"),
             rerank_score=data.get("rerank_score"),
             selected=bool(data.get("selected")),
+            vector_rank=data.get("vector_rank"),
+            graph_rank=data.get("graph_rank"),
             passage_number=passage_number,
         )
 
@@ -182,7 +240,13 @@ class QuestionType:
     document_id: strawberry.ID
     text: str
     strategy: ChunkStrategyEnum  # type: ignore[valid-type]
-    mode: AnswerModeEnum  # type: ignore[valid-type]
+    mode: AnswerModeEnum = strawberry.field(  # type: ignore[valid-type]
+        description="The mode used; AUTO until the router has chosen."
+    )
+    route: Route | None
+    comparison_id: strawberry.ID | None = strawberry.field(
+        description="Shared by the questions of one comparison."
+    )
     status: QuestionStatusEnum  # type: ignore[valid-type]
     answer: str
     answer_path: AnswerPath | None
@@ -221,6 +285,8 @@ class QuestionType:
             text=q.text,
             strategy=q.strategy,
             mode=q.mode,
+            route=Route.from_dict(q.route or {}),
+            comparison_id=strawberry.ID(str(q.comparison_id)) if q.comparison_id else None,
             status=q.status,
             answer=q.answer,
             answer_path=AnswerPath.from_retrieval(retrieval),
@@ -295,3 +361,25 @@ async def resolve_document_questions(
             .limit(min(max(limit, 1), 100))
         )
         return [QuestionType.from_model(q) for q in rows]
+
+
+@strawberry.type(name="Comparison", description="One question answered in several modes.")
+class ComparisonType:
+    id: strawberry.ID
+    questions: list[QuestionType]
+
+
+async def resolve_comparison(info: Info[Context, None], id: strawberry.ID) -> ComparisonType | None:
+    async with sessions(info) as session:
+        rows = list(
+            await session.scalars(
+                select(Question)
+                .where(Question.comparison_id == uuid.UUID(str(id)))
+                .order_by(Question.created_at, Question.id)
+            )
+        )
+    if not rows:
+        return None
+    order = {mode: i for i, mode in enumerate(AnswerMode)}
+    rows.sort(key=lambda q: order[AnswerMode((q.route or {}).get("requested", q.mode))])
+    return ComparisonType(id=id, questions=[QuestionType.from_model(q) for q in rows])

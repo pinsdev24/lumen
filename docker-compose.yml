@@ -16,6 +16,8 @@ x-backend: &backend
     OLLAMA_BASE_URL: http://ollama:11434
     STORAGE_DIR: /data/uploads
     MODEL_CACHE_DIR: /data/models
+    # Set by `make up-observability`; empty means tracing is off.
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
   volumes:
     - uploads:/data/uploads
     - models:/data/models
@@ -128,12 +130,12 @@ services:
       ollama: { condition: service_healthy }
     restart: "no"
 
-  # Trace viewer for OpenTelemetry (tracing lands with the evals in M4; per-question
-  # timings are already recorded and shown in the UI). Start with `make up-observability`.
+  # Trace viewer for OpenTelemetry: one trace per answered question and per pipeline
+  # run, sent by the worker over OTLP/HTTP. Start with `make up-observability`.
   jaeger:
     image: jaegertracing/all-in-one:latest
     profiles: [observability]
-    ports: ["16686:16686", "4317:4317"]
+    ports: ["16686:16686", "4318:4318"]
 
 volumes:
   uploads:

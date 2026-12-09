@@ -58,6 +58,57 @@ jobs:
           uv run alembic upgrade head
           uv run alembic check
 
+  eval-gate:
+    # Retrieval quality on the sample eval set, with CPU embeddings (fastembed) so no
+    # Ollama is needed. Fails if vector search drops below evals/thresholds.yaml.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: lumen
+          POSTGRES_PASSWORD: lumen
+          POSTGRES_DB: lumen
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U lumen -d lumen"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgresql+asyncpg://lumen:lumen@localhost:5432/lumen
+      EMBED_PROVIDER: fastembed
+      RERANKER_MODEL: ""
+      GRAPH_ENABLED: "false"
+      MODEL_CACHE_DIR: ${{ github.workspace }}/.models
+      STORAGE_DIR: /tmp/lumen-uploads
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "uv>=0.11,<0.12"
+      - run: uv sync --frozen
+      - uses: actions/cache@v4
+        with:
+          path: .models
+          key: fastembed-nomic-embed-text-v1.5-Q
+      - run: uv run alembic upgrade head
+      - name: Retrieval eval against thresholds
+        run: >-
+          uv run python -m app.evals.run evals/sets/saltmarsh.yaml
+          --strategies vector --retrieval-only --chunks structure
+          --check evals/thresholds.yaml --out evals/results/ci
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-gate-report
+          path: backend/evals/results/ci/
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

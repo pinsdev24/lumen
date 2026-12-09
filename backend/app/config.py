@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     ollama_chat_model: str = "qwen3:4b"
     ollama_embed_model: str = "nomic-embed-text"
+    # "fastembed" embeds on the CPU without Ollama (hosted demo, CI eval gate).
+    embed_provider: Literal["ollama", "fastembed"] = "ollama"
+    fastembed_embed_model: str = "nomic-ai/nomic-embed-text-v1.5-Q"
     embedding_dimensions: int = 768
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-opus-5-5"
@@ -53,6 +56,13 @@ class Settings(BaseSettings):
     local_search_entities: int = Field(default=10, ge=1, le=100)
     local_search_relations: int = Field(default=30, ge=1, le=300)
     global_max_communities: int = Field(default=8, ge=1, le=100)
+
+    # Tracing: OTLP/HTTP endpoint (e.g. http://jaeger:4318). Unset: tracing is off.
+    otel_exporter_otlp_endpoint: str | None = None
+
+    # Router: "model" asks the chat model to classify each AUTO question (one short
+    # structured call) and falls back to the rules; "rules" never calls a model.
+    router_method: Literal["model", "rules"] = "model"
 
     # Showcase mode for the hosted demo: replay, rate limits and a hard spend cap.
     demo_mode: bool = False

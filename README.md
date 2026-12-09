@@ -5,12 +5,12 @@ Lumen builds two indexes from the same document, a vector index and a knowledge 
 then routes each question to vector RAG, GraphRAG, or both, and cites every claim back
 to a highlighted passage.
 
-> Status: **M3, GraphRAG.** Upload a PDF and watch it get parsed, chunked, embedded,
-> indexed, and turned into a knowledge graph with communities and reports. Ask a
-> question with vector RAG, graph local search or graph global search: every answer
-> streams in with citations that open the exact passage in the PDF, and graph answers
-> show the path they took through the graph. The router and compare mode land in M4.
-> See the [roadmap](#roadmap).
+> Status: **M4, router and evals.** Upload a PDF and watch it get parsed, chunked,
+> embedded, indexed and turned into a knowledge graph. Ask a question and a router picks
+> vector RAG, graph local search, graph global search or a fusion of both, and says why.
+> Every answer streams in with citations that open the exact passage in the PDF. Compare
+> mode runs the strategies side by side, and an eval suite measures each one on tagged
+> questions. A cost-capped public demo lands in M5. See the [roadmap](#roadmap).
 
 ![The knowledge graph explorer with a community selected](docs/images/graph-explorer.png)
 
@@ -39,17 +39,22 @@ make models               # pulls the local models into Ollama, once (a few GB)
 | Neo4j Browser | http://localhost:7474 |
 
 Drop a PDF on the home page to watch each stage stream live. Vector stages finish first,
-so you can ask questions while the graph is still being built. In the **Ask** tab pick a
-mode: **Vector** for specific facts, **Graph: local** for how named things connect,
-**Graph: global** for themes across the document. Click a citation to see its passage
-highlighted in the PDF, and read the retrieval inspector (and, for graph answers, the
-answer path) to see why each passage was used. **Graph** explores the entities,
-relations and communities with their reports, **Pipeline** replays the ingestion run
-and **Chunks** browses both chunking strategies.
+so you can ask questions while the graph is still being built. In the **Ask** tab the
+default mode is **Auto**: the router reads the question and picks **Vector** for specific
+facts, **Graph: local** for how named things connect, **Graph: global** for themes across
+the document, or **Fused** (vector and graph passages merged) when the question is
+mixed. You can also pick a mode yourself. Click a citation to see its passage highlighted
+in the PDF, and read the router's reason, the retrieval inspector and, for graph answers,
+the answer path to see why each passage was used. **Compare** answers one question with
+up to four strategies side by side and measures them. **Graph** explores the entities,
+relations and communities, **Pipeline** replays the ingestion run and **Chunks** browses
+both chunking strategies.
 
 To answer with Claude instead of the local model, set `LLM_PROVIDER=anthropic` and
 `ANTHROPIC_API_KEY` in `.env` (any OpenAI-compatible server works too, see
 [`.env.example`](.env.example)).
+
+![One question answered by three strategies side by side, with the router's reason and measured differences](docs/images/compare.png)
 
 ![A graph local answer with its path through the graph and the cited passage](docs/images/ask-answer-path.png)
 
@@ -62,6 +67,94 @@ curl -F "file=@paper.pdf" http://localhost:8000/api/documents
 ```
 
 `make help` lists every command.
+
+## Measuring each strategy
+
+`make eval` asks 24 questions about a sample document in every strategy (Auto, Vector,
+Graph: local, Graph: global, Fused) and scores them. The questions are tagged as specific
+facts, multi-hop links or whole-document themes, and each lists the exact evidence
+phrases a good set of passages contains and the key points a complete answer makes.
+The sample is an original text written for Lumen
+([`samples/`](samples/src/saltmarsh-annual-report.md)), so the evidence is exact and the
+licence is the project's own.
+
+| Metric | What it measures |
+| --- | --- |
+| Evidence recall@k, MRR | Did retrieval find the passages that hold the answer, and how high? Deterministic. |
+| Faithfulness | Share of the answer's claims that its passages support (graded by a judge model). |
+| Key-point coverage | Share of the expected key points the answer makes (judge model). |
+| Router accuracy | How often Auto picks the strategy expected for the question type, and how close it gets to the best strategy per question. |
+| Latency, tokens | The cost of each strategy. |
+
+```bash
+make up && make models    # once
+make eval                 # writes backend/evals/results/saltmarsh.{md,json}
+```
+
+It runs on the local models at no cost, but slowly: 120 answers plus their grading took
+a few hours on a MacBook Air M1. `make eval EVAL_ARGS="--strategies auto,vector --no-judge"`
+runs a subset. CI runs a retrieval-only version on every pull request and fails if vector
+retrieval drops below [`evals/thresholds.yaml`](backend/evals/thresholds.yaml)
+(`make eval-gate` locally). Design: [ADR 0010](docs/adr/0010-evals-and-quality-gate.md).
+
+### Results
+
+These scores come from one run on a MacBook Air M1, with qwen3:4b as both the answer model
+and the judge, nomic-embed-text embeddings, and Ollama running natively. The full report is
+in [`backend/evals/results/saltmarsh.md`](backend/evals/results/saltmarsh.md).
+
+| Strategy | Evidence recall@6 | MRR | Faithfulness | Key-point coverage | Median latency |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Auto (router) | 80% | **0.88** | 98% | 71% | 88 s |
+| Vector | 85% | 0.86 | **100%** | 78% | **69 s** |
+| Graph: local | 71% | 0.66 | 96% | 75% | 93 s |
+| Graph: global | 57% | 0.55 | 75% | 58% | 192 s |
+| Fused | **86%** | 0.79 | **100%** | **82%** | 83 s |
+
+Key-point coverage by question type:
+
+| Strategy | Fact | Multi-hop | Theme |
+| --- | ---: | ---: | ---: |
+| Auto (router) | **100%** | 46% | 68% |
+| Vector | **100%** | 75% | 60% |
+| Graph: local | 75% | **83%** | 68% |
+| Graph: global | 38% | 67% | **71%** |
+| Fused | **100%** | 76% | **71%** |
+
+How to read these numbers:
+
+- **Fused is the best single strategy.** It has the highest recall and coverage, and its
+  faithfulness is 100%. Vector is close behind and is the fastest.
+- **Each graph mode wins where it was designed to.** Graph local has the best multi-hop
+  coverage (83% against 75% for vector). Graph global has the best MRR on theme questions
+  (0.72) and ties fused for theme coverage. On fact questions graph global is weak: 38%
+  coverage, and many unsupported claims, because a theme summary is no substitute for the
+  passage that holds a figure. It is also the slowest mode.
+- **The router is useful but not yet better than always using fused.** It picked the
+  expected strategy for 79% of the questions: every fact question, 5 of 8 multi-hop
+  questions and 6 of 8 theme questions. A perfect router (fact → vector, multi-hop → graph
+  local, theme → graph global) would reach 85% coverage, against 82% for always using fused.
+  Picking the best strategy for each question with hindsight would reach 95%, so the room
+  is in routing.
+- **One run with a 4B judge is noisy.** With 8 questions per type, one question moves a
+  type's score by 12 points. Auto and the mode it picked were also run separately on the
+  same question, and their coverage scores disagreed on 8 of 24 questions. Read
+  differences of a few points as ties.
+- **Latency reflects the hardware.** Median answers take more than a minute on an M1 Air,
+  even with qwen3's thinking mode already off. Graph global sends about 2.5 times as many
+  input tokens as vector.
+
+The retrieval part also runs in CI (vector only, CPU embeddings, no reranker), with
+similar numbers: recall@6 is 100% for facts, 94% for multi-hop and 68% for themes.
+
+## Tracing
+
+`make up-observability` adds Jaeger and turns on OpenTelemetry: every answer is one trace
+(route, retrieval, generation, with timings, mode, router decision and token counts) and
+every pipeline run another, with a span per stage. Open http://localhost:16686 and pick
+`lumen-worker`.
+
+![A fused answer's trace in Jaeger: vector and graph retrieval run in parallel before generation](docs/images/trace.png)
 
 ## Architecture
 

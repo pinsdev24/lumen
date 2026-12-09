@@ -50,6 +50,13 @@ export function applyQuestionEvent(state: AnswerState, event: QuestionStreamEven
         status: event.message.startsWith("Writing") ? "GENERATING" : "RETRIEVING",
         step: event.message,
       };
+    case "ROUTED":
+      return {
+        ...state,
+        status: "RETRIEVING",
+        step: `Router: ${event.message}`,
+        question: event.question ?? state.question,
+      };
     case "RETRIEVAL":
       return { ...state, status: "GENERATING", question: event.question ?? state.question };
     case "TOKEN":

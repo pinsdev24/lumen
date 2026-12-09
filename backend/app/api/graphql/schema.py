@@ -17,8 +17,10 @@ from app.api.graphql.documents import (
 from app.api.graphql.graph import CommunityType, EntityType, resolve_community, resolve_entity
 from app.api.graphql.questions import (
     AnswerModeEnum,
+    ComparisonType,
     QuestionEventType,
     QuestionType,
+    resolve_comparison,
     resolve_question,
 )
 from app.api.graphql.types import (
@@ -35,7 +37,7 @@ from app.pipeline.events import PIPELINE_ORDER
 from app.pipeline.publisher import read_stream, subscribe
 from app.services.documents import start_run
 from app.services.health import run_checks
-from app.services.questions import InvalidQuestion, ask
+from app.services.questions import InvalidQuestion, ask, compare
 
 
 def _app_version() -> str:
@@ -70,6 +72,7 @@ class Query:
     document: DocumentType | None = strawberry.field(resolver=resolve_document)
     run: PipelineRunType | None = strawberry.field(resolver=resolve_run)
     question: QuestionType | None = strawberry.field(resolver=resolve_question)
+    comparison: ComparisonType | None = strawberry.field(resolver=resolve_comparison)
     entity: EntityType | None = strawberry.field(resolver=resolve_entity)
     community: CommunityType | None = strawberry.field(resolver=resolve_community)
 
@@ -95,8 +98,8 @@ class Mutation:
             return PipelineRunType.from_model(run)
 
     @strawberry.mutation(
-        description="Ask a question about a processed document. The answer streams through "
-        "the questionEvents subscription."
+        description="Ask a question about a processed document. AUTO lets the router pick "
+        "the mode. The answer streams through the questionEvents subscription."
     )
     async def ask_question(
         self,
@@ -104,7 +107,7 @@ class Mutation:
         document_id: strawberry.ID,
         question: str,
         strategy: ChunkStrategyEnum = ChunkStrategy.STRUCTURE,  # type: ignore[valid-type]
-        mode: AnswerModeEnum = AnswerMode.VECTOR,  # type: ignore[valid-type]
+        mode: AnswerModeEnum = AnswerMode.AUTO,  # type: ignore[valid-type]
     ) -> QuestionType:
         resources = info.context.resources
         if resources.queue is None:
@@ -124,6 +127,42 @@ class Mutation:
                 raise ValueError(str(exc)) from exc
             await session.refresh(row)
             return QuestionType.from_model(row)
+
+    @strawberry.mutation(
+        description="Ask one question in 2 to 4 modes side by side. Each answer streams "
+        "through its own questionEvents subscription."
+    )
+    async def compare_question(
+        self,
+        info: Info[Context, None],
+        document_id: strawberry.ID,
+        question: str,
+        modes: list[AnswerModeEnum],  # type: ignore[valid-type]
+        strategy: ChunkStrategyEnum = ChunkStrategy.STRUCTURE,  # type: ignore[valid-type]
+    ) -> ComparisonType:
+        resources = info.context.resources
+        if resources.queue is None:
+            raise RuntimeError("The job queue is not available.")
+        async with sessions(info) as session:
+            try:
+                rows = await compare(
+                    session,
+                    resources.queue,
+                    resources.settings,
+                    uuid.UUID(str(document_id)),
+                    question,
+                    list(modes),
+                    strategy,
+                )
+            except InvalidQuestion as exc:
+                raise ValueError(str(exc)) from exc
+            for row in rows:
+                await session.refresh(row)
+            comparison_id = rows[0].comparison_id
+            return ComparisonType(
+                id=strawberry.ID(str(comparison_id)),
+                questions=[QuestionType.from_model(r) for r in rows],
+            )
 
 
 @strawberry.type
