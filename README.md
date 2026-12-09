@@ -91,20 +91,61 @@ make up && make models    # once
 make eval                 # writes backend/evals/results/saltmarsh.{md,json}
 ```
 
-It runs on the local models at no cost (expect about an hour on a laptop CPU, much less
-with a GPU; `make eval EVAL_ARGS="--strategies auto,vector --no-judge"` runs a subset).
-CI runs a retrieval-only version of it with CPU embeddings on every pull request and
-fails if vector retrieval drops below [`evals/thresholds.yaml`](backend/evals/thresholds.yaml)
+It runs on the local models at no cost, but slowly: 120 answers plus their grading took
+a few hours on a MacBook Air M1. `make eval EVAL_ARGS="--strategies auto,vector --no-judge"`
+runs a subset. CI runs a retrieval-only version on every pull request and fails if vector
+retrieval drops below [`evals/thresholds.yaml`](backend/evals/thresholds.yaml)
 (`make eval-gate` locally). Design: [ADR 0010](docs/adr/0010-evals-and-quality-gate.md).
 
-The CI baseline already shows the gap the graph modes are meant to close. Vector search
-finds facts and most multi-hop evidence, and misses a third of the evidence for theme
-questions:
+### Results
 
-| Vector retrieval (CI baseline) | Fact | Multi-hop | Theme | All |
-| --- | ---: | ---: | ---: | ---: |
-| Evidence recall@6 | 100% | 94% | 68% | 87% |
-| MRR | 1.00 | 1.00 | 0.60 | 0.87 |
+These scores come from one run on a MacBook Air M1, with qwen3:4b as both the answer model
+and the judge, nomic-embed-text embeddings, and Ollama running natively. The full report is
+in [`backend/evals/results/saltmarsh.md`](backend/evals/results/saltmarsh.md).
+
+| Strategy | Evidence recall@6 | MRR | Faithfulness | Key-point coverage | Median latency |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Auto (router) | 80% | **0.88** | 98% | 71% | 88 s |
+| Vector | 85% | 0.86 | **100%** | 78% | **69 s** |
+| Graph: local | 71% | 0.66 | 96% | 75% | 93 s |
+| Graph: global | 57% | 0.55 | 75% | 58% | 192 s |
+| Fused | **86%** | 0.79 | **100%** | **82%** | 83 s |
+
+Key-point coverage by question type:
+
+| Strategy | Fact | Multi-hop | Theme |
+| --- | ---: | ---: | ---: |
+| Auto (router) | **100%** | 46% | 68% |
+| Vector | **100%** | 75% | 60% |
+| Graph: local | 75% | **83%** | 68% |
+| Graph: global | 38% | 67% | **71%** |
+| Fused | **100%** | 76% | **71%** |
+
+How to read these numbers:
+
+- **Fused is the best single strategy.** It has the highest recall and coverage, and its
+  faithfulness is 100%. Vector is close behind and is the fastest.
+- **Each graph mode wins where it was designed to.** Graph local has the best multi-hop
+  coverage (83% against 75% for vector). Graph global has the best MRR on theme questions
+  (0.72) and ties fused for theme coverage. On fact questions graph global is weak: 38%
+  coverage, and many unsupported claims, because a theme summary is no substitute for the
+  passage that holds a figure. It is also the slowest mode.
+- **The router is useful but not yet better than always using fused.** It picked the
+  expected strategy for 79% of the questions: every fact question, 5 of 8 multi-hop
+  questions and 6 of 8 theme questions. A perfect router (fact → vector, multi-hop → graph
+  local, theme → graph global) would reach 85% coverage, against 82% for always using fused.
+  Picking the best strategy for each question with hindsight would reach 95%, so the room
+  is in routing.
+- **One run with a 4B judge is noisy.** With 8 questions per type, one question moves a
+  type's score by 12 points. Auto and the mode it picked were also run separately on the
+  same question, and their coverage scores disagreed on 8 of 24 questions. Read
+  differences of a few points as ties.
+- **Latency reflects the hardware.** Median answers take more than a minute on an M1 Air,
+  even with qwen3's thinking mode already off. Graph global sends about 2.5 times as many
+  input tokens as vector.
+
+The retrieval part also runs in CI (vector only, CPU embeddings, no reranker), with
+similar numbers: recall@6 is 100% for facts, 94% for multi-hop and 68% for themes.
 
 ## Tracing
 
