@@ -10,3 +10,4 @@ node_modules/
 .next/
 backend/data/
 backend/evals/results/ci/
+.demo-site/

@@ -25,6 +25,7 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.1.10",
     "strawberry-graphql[fastapi]>=0.345.3",
     "uvicorn[standard]>=0.56.0",
+    "websockets>=17.0",
 ]
 
 [dependency-groups]

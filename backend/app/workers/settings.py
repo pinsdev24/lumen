@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -10,16 +11,17 @@ from arq.connections import RedisSettings
 
 from app.config import get_settings
 from app.db.models import Document, PipelineRun
+from app.db.retry import retry_db
 from app.db.session import make_engine, make_sessionmaker
 from app.generation.answer import AnswerDeps
 from app.generation.answer import answer_question as run_answer
 from app.graph.store import ensure_schema, make_driver
 from app.observability import setup_tracing, shutdown_tracing, tracer
-from app.pipeline.events import Stage
+from app.pipeline.events import EventKind, PipelineEvent, Stage
 from app.pipeline.stages import HANDLERS
 from app.providers.factory import build_chat_model, build_embedder, build_reranker
 from app.retrieval.rerank import FastEmbedReranker
-from app.services.documents import mark_run_finished, mark_run_started
+from app.services.documents import fail_stale_runs, mark_run_finished, mark_run_started
 from app.workers.pipeline import PipelineDeps, StageContext, execute_pipeline
 
 logger = logging.getLogger(__name__)
@@ -38,6 +40,15 @@ async def startup(ctx: dict[str, Any]) -> None:
         await ensure_schema(ctx["graph"], settings.embedding_dimensions)
     except Exception as exc:  # Neo4j may still be starting; graph stages will report it
         logger.warning("Neo4j schema setup skipped: %s", exc)
+    try:
+        async with ctx["sessions"]() as session:
+            stale = await fail_stale_runs(
+                session, timedelta(minutes=settings.job_timeout_minutes + 5)
+            )
+        if stale:
+            logger.warning("Marked %d interrupted pipeline run(s) failed", len(stale))
+    except Exception as exc:  # Postgres may still be starting; try again next start
+        logger.warning("Could not clear interrupted runs: %s", exc)
     ctx["reranker"] = build_reranker(settings)
     if isinstance(ctx["reranker"], FastEmbedReranker):
         # Download or load the model in the background while the worker takes jobs.
@@ -56,15 +67,19 @@ async def run_pipeline(ctx: dict[str, Any], run_id: str) -> bool:
     """arq job: run every stage for one pipeline run and record the outcome."""
     sessions = ctx["sessions"]
     rid = uuid.UUID(run_id)
-    async with sessions() as session:
-        run = await session.get(PipelineRun, rid)
-        if run is None:
-            raise LookupError(f"pipeline run {run_id} not found")
-        document = await session.get(Document, run.document_id)
-        assert document is not None
-        config, document_id, sha = dict(run.config), document.id, document.sha256
-        filename = document.filename
-        await mark_run_started(session, rid)
+
+    async def start() -> tuple[dict[str, Any], uuid.UUID, str, str]:
+        async with sessions() as session:
+            run = await session.get(PipelineRun, rid)
+            if run is None:
+                raise LookupError(f"pipeline run {run_id} not found")
+            document = await session.get(Document, run.document_id)
+            assert document is not None
+            started = (dict(run.config), document.id, document.sha256, document.filename)
+            await mark_run_started(session, rid)
+            return started
+
+    config, document_id, sha, filename = await retry_db(start, what=f"run {run_id}: starting")
 
     settings = ctx["settings"]
     stage_ctx = StageContext(
@@ -86,17 +101,60 @@ async def run_pipeline(ctx: dict[str, Any], run_id: str) -> bool:
             structured_max_tokens=settings.graph_structured_max_tokens,
         ),
     )
-    with tracer.start_as_current_span(
-        "pipeline_run",
-        attributes={"lumen.run.id": run_id, "lumen.document.id": str(document_id)},
-    ) as span:
-        ok = await execute_pipeline(stage_ctx, HANDLERS)
-        span.set_attribute("lumen.succeeded", ok)
-    async with sessions() as session:
-        await mark_run_finished(
-            session, rid, document_id, ok, vector_ready=Stage.INDEX in stage_ctx.outputs
-        )
+    ok = False
+    try:
+        with tracer.start_as_current_span(
+            "pipeline_run",
+            attributes={"lumen.run.id": run_id, "lumen.document.id": str(document_id)},
+        ) as span:
+            ok = await execute_pipeline(stage_ctx, HANDLERS)
+            span.set_attribute("lumen.succeeded", ok)
+    except BaseException as exc:
+        # The runner reports a failing stage itself. This is what it could not report:
+        # the database stayed away while it saved an event, or the job was cancelled.
+        await _report_interrupted(stage_ctx, exc)
+        raise
+    finally:
+        # Always record the outcome, or the run would show RUNNING forever.
+        await _record_outcome(stage_ctx, document_id, ok)
     return ok
+
+
+async def _report_interrupted(ctx: StageContext, exc: BaseException) -> None:
+    if ctx.current is None:
+        return
+    reason = (
+        "the job was cancelled or ran past JOB_TIMEOUT_MINUTES"
+        if isinstance(exc, asyncio.CancelledError)
+        else f"{type(exc).__name__}: {exc}"
+    )
+    try:
+        await ctx.emit(
+            PipelineEvent(
+                run_id=ctx.run_id,
+                stage=ctx.current,
+                kind=EventKind.FAILED,
+                message=f"Interrupted: {reason}",
+            )
+        )
+    except Exception:
+        logger.exception("run %s: could not report the interruption", ctx.run_id)
+
+
+async def _record_outcome(ctx: StageContext, document_id: uuid.UUID, ok: bool) -> None:
+    sessions = ctx.require_deps().sessions
+
+    async def finish() -> None:
+        async with sessions() as session:
+            await mark_run_finished(
+                session, ctx.run_id, document_id, ok, vector_ready=Stage.INDEX in ctx.outputs
+            )
+
+    try:
+        await retry_db(finish, what=f"run {ctx.run_id}: recording the outcome")
+    except Exception:
+        # The next worker start marks it failed once it is older than the job timeout.
+        logger.exception("run %s: could not record the outcome", ctx.run_id)
 
 
 def answer_deps(ctx: dict[str, Any]) -> AnswerDeps:
@@ -133,4 +191,4 @@ class WorkerSettings:
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
     max_jobs = 4
-    job_timeout = 60 * 30
+    job_timeout = get_settings().job_timeout_minutes * 60
