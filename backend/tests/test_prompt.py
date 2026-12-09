@@ -37,3 +37,15 @@ def test_citations_are_checked_against_the_passage_count() -> None:
 
 def test_four_digit_brackets_are_not_citations() -> None:
     assert check_citations("In [2024] it grew.", passage_count=3).invalid == []
+
+
+def test_citations_inside_reasoning_are_ignored() -> None:
+    answer = "Okay, passage [1] has it, [2] through [6] do not.\n</think>\n\nIt pays 3 percent [1]."
+    assert check_citations(answer, passage_count=6).cited == [1]
+    with_open_tag = "<think>Maybe [9]?</think>It pays 3 percent [2]."
+    check = check_citations(with_open_tag, passage_count=3)
+    assert (check.cited, check.invalid) == ([2], [])
+
+
+def test_unfinished_reasoning_has_no_citations() -> None:
+    assert check_citations("<think>Passage [1] says", passage_count=3).cited == []

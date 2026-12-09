@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "urql";
 import type { AnswerMode, ChunkStrategy } from "@/graphql/generated/graphql";
+import { AutoTextarea } from "@/components/ui/AutoTextarea";
 import { cx } from "@/components/ui/cx";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { ArrowUp, ArrowUpRight } from "@/components/ui/icons";
@@ -102,15 +103,15 @@ export function AskPanel({ documentId, graphReady }: { documentId: string; graph
       <div className="min-w-0 space-y-8">
         <form onSubmit={submit} className="space-y-2">
           <div className="rounded-2xl bg-surface shadow-card transition-shadow duration-200 focus-within:shadow-raised">
-            <input
+            <AutoTextarea
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={setText}
               placeholder="Ask a question about this document"
               maxLength={1000}
               aria-label="Question"
-              className="w-full bg-transparent px-4 pt-3.5 pb-2 text-[15px] outline-none placeholder:text-faint focus-visible:outline-none"
+              className="w-full bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-6 outline-none placeholder:text-faint focus-visible:outline-none"
             />
-            <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
+            <div className="flex flex-wrap items-center gap-2 px-2.5 pt-3 pb-2.5">
               <SegmentedControl
                 size="sm"
                 label="Answer mode"

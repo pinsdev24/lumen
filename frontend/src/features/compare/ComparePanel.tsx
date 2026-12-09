@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "urql";
 import type { AnswerMode } from "@/graphql/generated/graphql";
 import { Button } from "@/components/ui/Button";
+import { AutoTextarea } from "@/components/ui/AutoTextarea";
 import { cx } from "@/components/ui/cx";
 import { ArrowUpRight, Check } from "@/components/ui/icons";
 import { SectionHeader, SkeletonLines } from "@/components/ui/Section";
@@ -86,15 +87,15 @@ export function ComparePanel({ documentId, graphReady }: { documentId: string; g
     <div className="space-y-8">
       <form onSubmit={submit} className="space-y-2">
         <div className="rounded-2xl bg-surface shadow-card transition-shadow duration-200 focus-within:shadow-raised">
-          <input
+          <AutoTextarea
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={setText}
             placeholder="Ask one question, answered by each strategy side by side"
             maxLength={1000}
             aria-label="Question to compare"
-            className="w-full bg-transparent px-4 pt-3.5 pb-2 text-[15px] outline-none placeholder:text-faint focus-visible:outline-none"
+            className="w-full bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-6 outline-none placeholder:text-faint focus-visible:outline-none"
           />
-          <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2.5">
+          <div className="flex flex-wrap items-center gap-1.5 px-2.5 pt-3 pb-2.5">
             <fieldset className="flex flex-wrap items-center gap-1.5">
               <legend className="sr-only">Strategies to compare (2 to 4)</legend>
               {MODES.map((m) => {
