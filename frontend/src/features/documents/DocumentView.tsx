@@ -11,7 +11,8 @@ import { ComparePanel } from "@/features/compare/ComparePanel";
 import { GraphExplorer } from "@/features/graph/GraphExplorer";
 import { PipelineView } from "@/features/pipeline-view/PipelineView";
 import { Button } from "@/components/ui/Button";
-import { ArrowLeft, Refresh } from "@/components/ui/icons";
+import { ArrowLeft, Play, Refresh } from "@/components/ui/icons";
+import { DEMO } from "@/lib/demo/config";
 import { SkeletonLines } from "@/components/ui/Section";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { StatusDot, type Tone } from "@/components/ui/StatusDot";
@@ -67,8 +68,13 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
   const [{ data, error }, refetch] = useQuery({ query: DocumentQuery, variables: { id } });
   const [{ fetching: reprocessing }, reprocess] = useMutation(Reprocess);
   const [refreshKey, setRefreshKey] = useState(0);
+  // The demo cannot run the pipeline, but it can replay the recorded run: `replays`
+  // counts the replays started (each one remounts the view), `replaying` is one running.
+  const [replays, setReplays] = useState(0);
+  const [replaying, setReplaying] = useState(false);
 
   const onFinished = useCallback(() => {
+    if (DEMO) return setReplaying(false);
     refetch({ requestPolicy: "network-only" });
     setRefreshKey((k) => k + 1);
   }, [refetch]);
@@ -79,7 +85,7 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
   if (!doc) return <SkeletonLines lines={2} />;
 
   const run = doc.runs.find((r) => r.id === search.get("run")) ?? doc.runs[0];
-  const live = run ? run.status === "QUEUED" || run.status === "RUNNING" : false;
+  const live = DEMO ? replays > 0 : run ? run.status === "QUEUED" || run.status === "RUNNING" : false;
   const ready = doc.status === "READY";
   const graphReady = doc.graphStatus === "READY";
   const unavailable = (t: Tab) =>
@@ -97,6 +103,12 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
     const params = new URLSearchParams(search);
     params.set("tab", next);
     router.replace(`/documents/${id}?${params}`, { scroll: false });
+  }
+
+  function onReplay() {
+    setReplays((n) => n + 1);
+    setReplaying(true);
+    showTab("pipeline");
   }
 
   async function onReprocess() {
@@ -143,10 +155,17 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
               title: unavailable(t.id) ? "Available once the pipeline has built it" : undefined,
             }))}
           />
-          <Button onClick={onReprocess} disabled={live || reprocessing} className="ml-auto">
-            <Refresh className={reprocessing ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
-            Run pipeline again
-          </Button>
+          {DEMO ? (
+            <Button onClick={onReplay} disabled={replaying} className="ml-auto">
+              <Play className="h-3 w-3" strokeWidth={2} />
+              Replay the pipeline
+            </Button>
+          ) : (
+            <Button onClick={onReprocess} disabled={live || reprocessing} className="ml-auto">
+              <Refresh className={reprocessing ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
+              Run pipeline again
+            </Button>
+          )}
         </div>
       </header>
       <div key={tab} className="animate-enter">
@@ -157,9 +176,13 @@ export function DocumentView({ params }: { params: Promise<{ id: string }> }) {
           <section className="space-y-5">
             <p className="flex items-center gap-2 text-[13px] text-muted">
               <StatusDot tone={live ? "accent" : "neutral"} pulse={live} />
-              {live ? "Streaming live from the worker." : "Replayed from the recorded events of this run."}
+              {DEMO && live
+                ? "Replaying the recorded run, with long waits shortened."
+                : live
+                  ? "Streaming live from the worker."
+                  : "Replayed from the recorded events of this run."}
             </p>
-            <PipelineView key={run.id} runId={run.id} live={live} onFinished={onFinished} />
+            <PipelineView key={`${run.id}:${replays}`} runId={run.id} live={live} onFinished={onFinished} />
           </section>
         )}
         {tab === "chunks" && <ChunkExplorer key={refreshKey} documentId={doc.id} />}

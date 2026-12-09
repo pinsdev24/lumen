@@ -96,8 +96,24 @@ eval-gate: ## Retrieval-only quality gate, as CI runs it (CPU embeddings, no Oll
 		uv run python -m app.evals.run $(EVAL_SET) --strategies vector --retrieval-only \
 		--chunks structure --check evals/thresholds.yaml --out evals/results/ci
 
+DEMO_PLAN ?= samples/demo.yaml
+DEMO_ARGS ?=
+
+demo-snapshot: $(CHECK_OLLAMA) ## Record the static demo into frontend/public/demo (after make up and make models; about an hour)
+	@curl -sf http://localhost:8000/healthz >/dev/null || { echo "Start the stack first: make up"; exit 1; }
+	$(COMPOSE) run --rm -v ./samples:/samples:ro -v ./frontend/src/graphql/generated:/operations:ro \
+		-v ./frontend/public/demo:/out worker \
+		python -m app.demo.snapshot /$(DEMO_PLAN) --operations /operations/gql.ts --out /out \
+		--api http://api:8000 $(DEMO_ARGS)
+
+demo-preview: ## Build the static demo and serve it at http://localhost:4000/lumen/
+	cd frontend && npm run build:demo
+	mkdir -p .demo-site && ln -sfn ../frontend/out .demo-site/lumen
+	@echo "Static demo: http://localhost:4000/lumen/"
+	python3 -m http.server 4000 --directory .demo-site
+
 schema: ## Export the GraphQL schema and regenerate frontend types
 	cd backend && uv run python -m app.api.graphql.export ../schema.graphql
 	cd frontend && npm run codegen
 
-.PHONY: help up up-gpu up-observability models check-ollama down reset logs migrate test lint eval eval-auto eval-router eval-gate schema
+.PHONY: help up up-gpu up-observability models check-ollama down reset logs migrate test lint eval eval-auto eval-router eval-gate demo-snapshot demo-preview schema

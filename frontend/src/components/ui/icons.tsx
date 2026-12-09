@@ -68,6 +68,11 @@ export const Upload = (p: P) => (
     <path d="M8 10.5V2.5M5 5.5l3-3 3 3M2.75 10v2.25a1 1 0 0 0 1 1h8.5a1 1 0 0 0 1-1V10" />
   </Icon>
 );
+export const Play = (p: P) => (
+  <Icon {...p}>
+    <path d="M5 3.25v9.5L12.5 8 5 3.25Z" />
+  </Icon>
+);
 
 /** The Lumen mark: a lens with a ray of light passing through it. */
 export function LumenMark({ size = 20 }: { size?: number }) {

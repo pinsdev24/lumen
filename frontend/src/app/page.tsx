@@ -1,5 +1,6 @@
 import { DocumentList } from "@/features/documents/DocumentList";
 import { UploadDropzone } from "@/features/upload/UploadDropzone";
+import { DEMO } from "@/lib/demo/config";
 
 const PILLARS = [
   { title: "Vector RAG", body: "Hybrid dense and keyword search, fused and reranked." },
@@ -17,6 +18,7 @@ export default function Home() {
         <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-muted">
           Lumen runs vector RAG and GraphRAG side by side on your PDFs, routes each question to the
           strategy that fits, and shows every step on the way.
+          {DEMO && " Open a sample document below to replay its pipeline, graph and answers."}
         </p>
         <dl className="mt-8 grid gap-6 border-t border-border pt-6 sm:grid-cols-3">
           {PILLARS.map((p) => (
@@ -28,7 +30,7 @@ export default function Home() {
         </dl>
       </header>
       <div className="mt-12 space-y-10 animate-enter [animation-delay:80ms]">
-        <UploadDropzone />
+        {!DEMO && <UploadDropzone />}
         <DocumentList />
       </div>
     </main>

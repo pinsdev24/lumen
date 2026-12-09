@@ -1,6 +1,11 @@
 import { Suspense } from "react";
 import { SkeletonLines } from "@/components/ui/Section";
 import { DocumentView } from "@/features/documents/DocumentView";
+import { documentParams } from "@/lib/demo/params";
+
+export function generateStaticParams() {
+  return documentParams();
+}
 
 export default function DocumentPage({ params }: { params: Promise<{ id: string }> }) {
   return (
