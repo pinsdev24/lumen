@@ -94,56 +94,17 @@ publishes events to a Redis Stream that the browser follows over a GraphQL subsc
 Vector stages run first, so the document answers vector questions while the slower graph
 is still being built.
 
-```mermaid
-flowchart LR
-    pdf["PDF<br/>stored by SHA-256"] --> parse["Parse<br/>blocks, headings,<br/>page boxes"]
-    parse --> chunk["Chunk<br/>fixed windows and<br/>structure-aware sections"]
-
-    subgraph vector ["Vector index (Postgres)"]
-        direction LR
-        embed["Embed<br/>heading path + text"] --> index["Index<br/>HNSW + GIN"]
-    end
-
-    subgraph kg ["Knowledge graph (Neo4j)"]
-        direction LR
-        extract["Extract<br/>entities and relations<br/>per chunk"] --> resolve["Resolve<br/>merge duplicate<br/>entities"]
-        resolve --> communities["Communities<br/>Leiden, two levels"]
-        communities --> summarize["Summarize<br/>a report per<br/>community"]
-    end
-
-    chunk --> embed
-    index -- "document ready:<br/>vector answers work" --> extract
-    summarize --> ready["graph ready:<br/>graph answers work"]
-
-    classDef key stroke:#5b5bd6,stroke-width:2px
-    class index,summarize key
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/ingestion-dark.svg">
+  <img alt="Ingestion: a PDF is parsed, chunked, embedded and indexed in Postgres, then entities are extracted, resolved, grouped into communities and summarized in Neo4j" src="docs/images/ingestion.svg">
+</picture>
 
 ### Answering: route, retrieve, generate
 
-```mermaid
-flowchart LR
-    q(["Question"]) --> mode{"Mode"}
-    mode -- "Auto" --> router["<b>Router</b><br/>wording + entity names,<br/>then a small model call"]
-    mode -- "picked by<br/>the reader" --> S
-    router --> S
-
-    subgraph S ["Strategy"]
-        direction TB
-        V["Vector<br/><i>fact</i>"]
-        L["Graph: local<br/><i>multi-hop</i>"]
-        G["Graph: global<br/><i>theme</i>"]
-        F["Fused<br/><i>mixed or unsure</i>"]
-    end
-
-    S --> passages["Numbered<br/>passages"]
-    passages --> gen["<b>LLM</b><br/>streamed"]
-    gen --> check["<b>Citation<br/>check</b>"]
-    check --> stored(["Answer stored<br/>with scores and path"])
-
-    classDef key stroke:#5b5bd6,stroke-width:2px
-    class router,gen,check key
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/answering-dark.svg">
+  <img alt="Answering: in Auto mode the router picks Vector, Graph local, Graph global or Fused; the numbered passages go to the LLM, citations are checked, and everything is stored with the question" src="docs/images/answering.svg">
+</picture>
 
 ### Vector RAG and GraphRAG side by side
 
@@ -151,38 +112,10 @@ All four strategies end in the same place: numbered chunks from Postgres. That i
 citations, PDF highlights, the inspector, compare mode and the evals work the same way
 for every strategy.
 
-```mermaid
-flowchart LR
-    q(["Question"])
-
-    subgraph V ["Vector"]
-        direction LR
-        v1["Dense + keyword<br/>search"] --> v2["RRF fusion"] --> v3["Cross-encoder<br/>rerank"]
-    end
-
-    subgraph L ["Graph: local"]
-        direction LR
-        l1["Nearest<br/>entities"] --> l2["Relations and<br/>neighbours"] --> l3["Chunks that<br/>mention them"]
-    end
-
-    subgraph G ["Graph: global"]
-        direction LR
-        g1["Community<br/>reports"] --> g2["Map: score<br/>each point"] --> g3["Reduce: best points,<br/>their chunks"]
-    end
-
-    q --> v1
-    q --> l1
-    q --> g1
-    v3 --> F["Fused<br/>RRF of both"]
-    l3 --> F
-    v3 --> P["<b>Numbered passages</b><br/>Postgres chunks"]
-    l3 --> P
-    g3 --> P
-    F --> P
-
-    classDef key stroke:#5b5bd6,stroke-width:2px
-    class P key
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/retrieval-dark.svg">
+  <img alt="Retrieval: vector hybrid search, graph local search and graph global search each produce numbered Postgres chunks; fused merges vector and graph local with RRF" src="docs/images/retrieval.svg">
+</picture>
 
 | Layer | Choice | Why |
 | --- | --- | --- |

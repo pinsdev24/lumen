@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="470" viewBox="0 0 1600 470" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7a7a75"/></marker><marker id="arrow-start" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7a7a75"/></marker></defs>
+<rect width="1600" height="470" fill="#0b0b0b"/>
+<rect x="40" y="70" width="180" height="112" rx="12" fill="#1e1e1e" stroke="#2c2c2a" stroke-width="1"/>
+<text x="58" y="98" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#ededeb" text-anchor="start">PDF upload</text>
+<text x="58" y="122" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">stored once per</text>
+<text x="58" y="141" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">SHA-256 of its bytes</text>
+<path d="M 220 126.0 L 270 126.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<circle cx="275" cy="44" r="4" fill="#6a9fd0"/>
+<text x="286" y="48" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#6f6f6b" text-anchor="start" letter-spacing="1.2">VECTOR INDEX · POSTGRES + PGVECTOR</text>
+<rect x="270" y="70" width="230" height="112" rx="12" fill="#161616" stroke="#2c2c2a" stroke-width="1"/>
+<text x="288" y="97" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="400" fill="#6f6f6b" text-anchor="start">01</text>
+<text x="311.0" y="98" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#ededeb" text-anchor="start">Parse</text>
+<text x="288" y="122" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">pdfplumber: blocks, headings,</text>
+<text x="288" y="141" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">page boxes for highlights</text>
+<path d="M 500 126.0 L 540 126.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<rect x="540" y="70" width="230" height="112" rx="12" fill="#161616" stroke="#2c2c2a" stroke-width="1"/>
+<text x="558" y="97" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="400" fill="#6f6f6b" text-anchor="start">02</text>
+<text x="581.0" y="98" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#ededeb" text-anchor="start">Chunk</text>
+<text x="558" y="122" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">fixed windows and</text>
+<text x="558" y="141" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">structure-aware sections</text>
+<path d="M 770 126.0 L 810 126.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<rect x="810" y="70" width="230" height="112" rx="12" fill="#161616" stroke="#2c2c2a" stroke-width="1"/>
+<text x="828" y="97" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="400" fill="#6f6f6b" text-anchor="start">03</text>
+<text x="851.0" y="98" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#ededeb" text-anchor="start">Embed</text>
+<text x="828" y="122" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">a vector per chunk, with</text>
+<text x="828" y="141" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">its heading path as context</text>
+<path d="M 1040 126.0 L 1080 126.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<rect x="1080" y="70" width="230" height="112" rx="12" fill="#161616" stroke="#8b8bf0" stroke-width="1.5"/>
+<text x="1098" y="97" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="400" fill="#6f6f6b" text-anchor="start">04</text>
+<text x="1121.0" y="98" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#ededeb" text-anchor="start">Index</text>
+<text x="1098" y="122" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">HNSW for vectors,</text>
+<text x="1098" y="141" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">GIN for full-text</text>
+<circle cx="275" cy="254" r="4" fill="#4aa8ff"/>
+<text x="286" y="258" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#6f6f6b" text-anchor="start" letter-spacing="1.2">KNOWLEDGE GRAPH · NEO4J</text>
+<rect x="270" y="280" width="230" height="112" rx="12" fill="#161616" stroke="#2c2c2a" stroke-width="1"/>
+<text x="288" y="307" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="400" fill="#6f6f6b" text-anchor="start">05</text>
+<text x="311.0" y="308" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#ededeb" text-anchor="start">Extract</text>
+<text x="288" y="332" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">entities and relations,</text>
+<text x="288" y="351" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">one structured call per chunk</text>
+<path d="M 500 336.0 L 540 336.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<rect x="540" y="280" width="230" height="112" rx="12" fill="#161616" stroke="#2c2c2a" stroke-width="1"/>
+<text x="558" y="307" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="400" fill="#6f6f6b" text-anchor="start">06</text>
+<text x="581.0" y="308" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#ededeb" text-anchor="start">Resolve</text>
+<text x="558" y="332" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">merge duplicates: name,</text>
+<text x="558" y="351" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">acronym, spelling, meaning</text>
+<path d="M 770 336.0 L 810 336.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<rect x="810" y="280" width="230" height="112" rx="12" fill="#161616" stroke="#2c2c2a" stroke-width="1"/>
+<text x="828" y="307" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="400" fill="#6f6f6b" text-anchor="start">07</text>
+<text x="851.0" y="308" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#ededeb" text-anchor="start">Communities</text>
+<text x="828" y="332" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">Leiden at two levels:</text>
+<text x="828" y="351" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">topics and themes</text>
+<path d="M 1040 336.0 L 1080 336.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<rect x="1080" y="280" width="230" height="112" rx="12" fill="#161616" stroke="#8b8bf0" stroke-width="1.5"/>
+<text x="1098" y="307" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="400" fill="#6f6f6b" text-anchor="start">08</text>
+<text x="1121.0" y="308" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#ededeb" text-anchor="start">Summarize</text>
+<text x="1098" y="332" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">a report per community,</text>
+<text x="1098" y="351" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">themes first</text>
+<path d="M 1195.0 182 L 1195.0 235.0 L 245 235.0 L 245 336.0 L 270 336.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<text x="790.0" y="227.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#a3a39e" text-anchor="middle">then the graph, in the same run</text>
+<path d="M 1310 126.0 L 1360 126.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<rect x="1360" y="92" width="200" height="68" rx="12" fill="#1f1f3a" stroke="#1f1f3a" stroke-width="1"/>
+<text x="1460" y="120" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#8b8bf0" text-anchor="middle">Vector answers</text>
+<text x="1460" y="140" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#a3a39e" text-anchor="middle">document ready</text>
+<path d="M 1310 336.0 L 1360 336.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<rect x="1360" y="302" width="200" height="68" rx="12" fill="#1f1f3a" stroke="#1f1f3a" stroke-width="1"/>
+<text x="1460" y="330" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#8b8bf0" text-anchor="middle">Graph answers</text>
+<text x="1460" y="350" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#a3a39e" text-anchor="middle">graph ready</text>
+<text x="40" y="448" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="500" fill="#6f6f6b" text-anchor="start">Ingestion · every stage streams its progress and output to the browser</text>
+<text x="1560" y="448" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#6f6f6b" text-anchor="end">Vector stages first, so questions work while the graph builds</text>
+</svg>

@@ -10,10 +10,10 @@ between them.
 
 The ingestion stages in order:
 
-```mermaid
-flowchart LR
-    parse --> chunk --> embed --> index --> extract["extract graph"] --> resolve --> communities --> summarize
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/ingestion-dark.svg">
+  <img alt="Ingestion stages" src="images/ingestion.svg">
+</picture>
 
 ## Ingestion
 

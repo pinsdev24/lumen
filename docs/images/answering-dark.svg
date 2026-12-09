@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="420" viewBox="0 0 1600 420" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7a7a75"/></marker><marker id="arrow-start" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7a7a75"/></marker></defs>
+<rect width="1600" height="420" fill="#0b0b0b"/>
+<rect x="40" y="194" width="110" height="52" rx="26" fill="#1e1e1e" stroke="#2c2c2a" stroke-width="1"/>
+<text x="95" y="225" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#ededeb" text-anchor="middle">Question</text>
+<path d="M 150 220 L 196 220" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<path d="M 196 220 L 236 180 L 276 220 L 236 260 Z" fill="#161616" stroke="#2c2c2a" stroke-width="1"/>
+<text x="236" y="225" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#ededeb" text-anchor="middle">Mode</text>
+<path d="M 276 220 L 330 220" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<text x="303" y="210" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#a3a39e" text-anchor="middle">Auto</text>
+<rect x="330" y="154.0" width="250" height="132" rx="12" fill="#161616" stroke="#8b8bf0" stroke-width="1.5"/>
+<text x="348" y="182.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#ededeb" text-anchor="start">Router</text>
+<text x="348" y="206.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">wording: theme, multi-hop,</text>
+<text x="348" y="225.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">fact; graph entity names</text>
+<text x="348" y="244.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">→ one small model call</text>
+<text x="348" y="263.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">rules if the model fails</text>
+<circle cx="655" cy="64.0" r="4" fill="#8b8bf0"/>
+<text x="666" y="68.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#6f6f6b" text-anchor="start" letter-spacing="1.2">STRATEGY</text>
+<rect x="650" y="86.0" width="270" height="58" rx="10" fill="#161616" stroke="#2c2c2a" stroke-width="1"/>
+<text x="668" y="111.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#ededeb" text-anchor="start">Vector</text>
+<text x="668" y="130.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#a3a39e" text-anchor="start">a specific fact</text>
+<path d="M 580 220 L 615 220 L 615 115.0 L 650 115.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<rect x="650" y="156.0" width="270" height="58" rx="10" fill="#161616" stroke="#2c2c2a" stroke-width="1"/>
+<text x="668" y="181.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#ededeb" text-anchor="start">Graph: local</text>
+<text x="668" y="200.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#a3a39e" text-anchor="start">how named things connect</text>
+<path d="M 580 220 L 615 220 L 615 185.0 L 650 185.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<rect x="650" y="226.0" width="270" height="58" rx="10" fill="#161616" stroke="#2c2c2a" stroke-width="1"/>
+<text x="668" y="251.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#ededeb" text-anchor="start">Graph: global</text>
+<text x="668" y="270.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#a3a39e" text-anchor="start">themes across the document</text>
+<path d="M 580 220 L 615 220 L 615 255.0 L 650 255.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<rect x="650" y="296.0" width="270" height="58" rx="10" fill="#161616" stroke="#2c2c2a" stroke-width="1"/>
+<text x="668" y="321.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#ededeb" text-anchor="start">Fused</text>
+<text x="668" y="340.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#a3a39e" text-anchor="start">mixed, or the router is unsure</text>
+<path d="M 580 220 L 615 220 L 615 325.0 L 650 325.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<path d="M 236 180 L 236 46.0 L 880 46.0 L 880 86.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<text x="450" y="38.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#a3a39e" text-anchor="middle">picked by the reader</text>
+<path d="M 920 220 L 980 220" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<rect x="980" y="168.0" width="160" height="104" rx="12" fill="#161616" stroke="#2c2c2a" stroke-width="1"/>
+<text x="998" y="196.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#ededeb" text-anchor="start">Passages</text>
+<text x="998" y="220.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">numbered Postgres</text>
+<text x="998" y="239.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">chunks, any strategy</text>
+<path d="M 1140 220 L 1180 220" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<rect x="1180" y="168.0" width="160" height="104" rx="12" fill="#161616" stroke="#8b8bf0" stroke-width="1.5"/>
+<text x="1198" y="196.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#ededeb" text-anchor="start">LLM</text>
+<text x="1198" y="220.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">answer streamed</text>
+<text x="1198" y="239.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">token by token</text>
+<path d="M 1340 220 L 1380 220" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<rect x="1380" y="168.0" width="160" height="104" rx="12" fill="#161616" stroke="#8b8bf0" stroke-width="1.5"/>
+<text x="1398" y="196.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#ededeb" text-anchor="start">Citations</text>
+<text x="1398" y="220.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">each [n] must</text>
+<text x="1398" y="239.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#a3a39e" text-anchor="start">match a passage</text>
+<path d="M 1460.0 272.0 L 1460.0 318.0" fill="none" stroke="#7a7a75" stroke-width="1.5" marker-end="url(#arrow)" stroke-linejoin="round"/>
+<rect x="980" y="318.0" width="560" height="50" rx="12" fill="#1f1f3a" stroke="#1f1f3a" stroke-width="1"/>
+<text x="1260.0" y="349.0" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#8b8bf0" text-anchor="middle">Stored with the question: route, every candidate's scores, graph path, timings, tokens</text>
+<text x="40" y="398" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="500" fill="#6f6f6b" text-anchor="start">Answering · each step is an event the browser shows live</text>
+<text x="1560" y="398" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#6f6f6b" text-anchor="end">One OpenTelemetry trace per answer</text>
+</svg>
