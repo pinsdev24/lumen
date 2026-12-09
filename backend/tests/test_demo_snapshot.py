@@ -9,11 +9,13 @@ from typing import Any
 
 import pytest
 
+from app.demo.client import ApiUnavailable
 from app.demo.operations import load_operations, parse_operations
 from app.demo.snapshot import (
     RECORDER_OPERATIONS,
     InvalidPlan,
     Recorder,
+    RecordingError,
     leaks,
     load_plan,
     variables_key,
@@ -105,6 +107,8 @@ class FakeApi:
         self.polls = 0
         self.asked: list[str] = []
         self.compared: dict[str, list[str]] = {}
+        # How many DocumentOverview polls fail as if Postgres were restarting.
+        self.outage = 0
 
     async def upload(self, path: Path) -> dict[str, Any]:
         self.calls.append(("upload", {}))
@@ -137,6 +141,9 @@ class FakeApi:
         name, variables = match.group(1), variables or {}
         self.calls.append((name, variables))
         if name == "DocumentOverview":
+            if self.outage > 0:
+                self.outage -= 1
+                raise ApiUnavailable("the database system is in recovery mode")
             return self._overview()
         if name == "AskQuestion":
             self.asked.append(variables["question"])
@@ -259,6 +266,34 @@ async def test_recorder_reuses_an_indexed_document_without_uploading_it(tmp_path
     names = [name for name, _ in api.calls]
     assert "upload" not in names and "ReprocessDocument" not in names
     assert (document.run_id, document.indexed_at) == ("r1", INDEXED_MS)
+
+
+async def test_recorder_waits_while_the_database_restarts(tmp_path: Path) -> None:
+    # Postgres crashing mid-run must not end a recording that took an hour to get there.
+    (tmp_path / "sample.pdf").write_bytes(b"%PDF")
+    plan_path = tmp_path / "demo.yaml"
+    plan_path.write_text("documents:\n  - file: sample.pdf\n    ask:\n      - Only?\n")
+    planned = load_plan(plan_path).documents[0]
+    api = FakeApi()
+    api.outage = 3
+    notes: list[str] = []
+    recorder = Recorder(
+        api, load_operations(GQL_TS), tmp_path, poll_s=0, log=notes.append, retry_delays=(0,) * 3
+    )
+    document = await recorder.index(planned)
+    assert document.run_id == "r1"
+    assert sum("unavailable" in note for note in notes) == 3
+
+    # It gives up, with a hint, once the outage outlasts every retry.
+    api = FakeApi()
+    api.outage = 10
+    recorder = Recorder(
+        api, load_operations(GQL_TS), tmp_path, poll_s=0, log=notes.append, retry_delays=(0,) * 3
+    )
+    with pytest.raises(RecordingError, match="stayed unavailable"):
+        await recorder.index(planned)
+    # A mutation is never sent twice: one upload only.
+    assert [name for name, _ in api.calls].count("upload") == 1
 
 
 class FakeStreams:

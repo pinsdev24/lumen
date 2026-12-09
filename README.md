@@ -36,8 +36,10 @@ make demo-preview      # http://localhost:4000/lumen/
 Answers recorded in the last 24 hours are reused from their event streams, so running it
 again (after a UI change, say) takes minutes, not an hour. Indexed documents are reused
 too; `make demo-snapshot DEMO_ARGS="--fresh saltmarsh-annual-report.pdf"` indexes one
-again and asks its questions again. How it works:
-[ADR 0013](docs/adr/0013-static-recorded-demo.md).
+again and asks its questions again. On an 8 GB machine, set `GRAPH_CONCURRENCY=1` in
+`.env` and `OLLAMA_NUM_PARALLEL=1` for Ollama. If Postgres restarts mid-recording, the
+recorder waits for it, and the run it cut short is marked failed rather than left running.
+How it works: [ADR 0013](docs/adr/0013-static-recorded-demo.md).
 
 ## Why two retrieval strategies
 

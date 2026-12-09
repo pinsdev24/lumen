@@ -24,7 +24,7 @@ from typing import Any, Protocol
 
 import yaml
 
-from app.demo.client import LumenClient
+from app.demo.client import ApiUnavailable, LumenClient
 from app.demo.operations import load_operations
 
 SNAPSHOT_VERSION = 1
@@ -35,6 +35,9 @@ TERMINAL_EVENTS = frozenset({"ANSWERED", "FAILED"})
 # publishing. (Docker's host.docker.internal is the same everywhere: not a leak.)
 LEAK_MARKERS = ("/Users/", "/Volumes/", "/home/")
 ENTITY_CONCURRENCY = 8
+# Waits between attempts at a read while the API or its database is down, in seconds:
+# about five minutes, enough for Postgres to restart and recover after a crash.
+READ_RETRY_DELAYS = (2.0, 5.0, 10.0, 20.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0)
 # The frontend operations the recorder sends; a test checks the frontend still has them.
 RECORDER_OPERATIONS = frozenset(
     {
@@ -181,6 +184,7 @@ class Recorder:
         log: Callable[[str], None] = print,
         clock: Callable[[], float] = time.monotonic,
         streams: Streams | None = None,
+        retry_delays: tuple[float, ...] = READ_RETRY_DELAYS,
     ) -> None:
         self.api = api
         self.operations = operations
@@ -197,6 +201,7 @@ class Recorder:
         # streams instead of asked again (None: always ask).
         self.streams = streams
         self.reused = 0
+        self.retry_delays = retry_delays
 
     def _op(self, name: str) -> str:
         try:
@@ -204,17 +209,33 @@ class Recorder:
         except KeyError as exc:
             raise RecordingError(f"The frontend has no {name} operation") from exc
 
+    async def _read(self, name: str, variables: dict[str, Any]) -> Any:
+        """Run a query, again while the API or its database is down. Only for queries:
+        a mutation tried twice could start a second run or ask a question twice."""
+        for delay in (*self.retry_delays, None):
+            try:
+                return await self.api.execute(self._op(name), variables)
+            except ApiUnavailable as exc:
+                if delay is None:
+                    raise RecordingError(
+                        f"The API stayed unavailable ({exc}). Is the stack up? "
+                        "`docker compose ps` and `docker compose logs postgres` will say."
+                    ) from exc
+                self.log(f"  the API or its database is unavailable, retrying in {delay:.0f} s")
+                await asyncio.sleep(delay)
+        raise AssertionError("unreachable")
+
     async def _query(
         self, name: str, variables: dict[str, Any], *, key: dict[str, Any] | None = None
     ) -> Any:
-        data = await self.api.execute(self._op(name), variables)
+        data = await self._read(name, variables)
         self.responses.setdefault(name, {})[
             variables_key(key if key is not None else variables)
         ] = data
         return data
 
     async def _overview(self, document_id: str) -> dict[str, Any]:
-        data = await self.api.execute(self._op("DocumentOverview"), {"id": document_id})
+        data = await self._read("DocumentOverview", {"id": document_id})
         document: dict[str, Any] | None = data["document"]
         if document is None:
             raise RecordingError(f"Document {document_id} disappeared")
@@ -223,12 +244,12 @@ class Recorder:
     # Indexing
 
     async def _find(self, filename: str) -> str | None:
-        data = await self.api.execute(self._op("Documents"), {})
+        data = await self._read("Documents", {})
         return next((str(d["id"]) for d in data["documents"] if d["filename"] == filename), None)
 
     async def _finished_at(self, run_id: str) -> int:
         """When a run's last event was published, in ms since the epoch."""
-        data = await self.api.execute(self._op("RunReplay"), {"runId": run_id})
+        data = await self._read("RunReplay", {"runId": run_id})
         events = (data["run"] or {}).get("events") or []
         return _epoch_ms(events[-1]["at"]) if events else 0
 
@@ -336,7 +357,7 @@ class Recorder:
     async def _history(self, document: RecordedDocument) -> list[dict[str, Any]]:
         if self.streams is None:
             return []
-        data = await self.api.execute(self._op("QuestionHistory"), {"documentId": document.id})
+        data = await self._read("QuestionHistory", {"documentId": document.id})
         questions: list[dict[str, Any]] = (data["document"] or {}).get("questions") or []
         return questions
 
@@ -373,7 +394,7 @@ class Recorder:
                 or any(q["status"] != "ANSWERED" for q in questions)
             ):
                 continue
-            data = await self.api.execute(self._op("ComparisonDetail"), {"id": comparison_id})
+            data = await self._read("ComparisonDetail", {"id": comparison_id})
             ordered = [str(q["id"]) for q in data["comparison"]["questions"]]
             created = {q["id"]: q["createdAt"] for q in questions}
             if all([await self._replay_stream(document, q, created[q]) for q in ordered]):
@@ -440,9 +461,8 @@ class Recorder:
         await self._query("RunReplay", {"runId": document.run_id})
         await self._query("DocumentGraph", doc)
         await self._query("QuestionHistory", {"documentId": document.id})
-        counts = await self.api.execute(
-            self._op("DocumentChunks"),
-            {"id": document.id, "strategy": "STRUCTURE", "limit": 1, "offset": 0},
+        counts = await self._read(
+            "DocumentChunks", {"id": document.id, "strategy": "STRUCTURE", "limit": 1, "offset": 0}
         )
         for strategy, count_field in (("STRUCTURE", "structureCount"), ("FIXED", "fixedCount")):
             limit = max(1, int(counts["document"][count_field]))

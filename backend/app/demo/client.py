@@ -16,19 +16,44 @@ class GraphQLError(RuntimeError):
     pass
 
 
+class ApiUnavailable(GraphQLError):
+    """The API, or the database behind it, is down for now: a read can be tried again."""
+
+
+# What the API says while Postgres restarts after a crash (asyncpg and SQLAlchemy wording).
+UNAVAILABLE_MARKERS = (
+    "recovery mode",
+    "not yet accepting connections",
+    "CannotConnectNow",
+    "ConnectionDoesNotExist",
+    "connection was closed",
+    "Connection refused",
+    "OperationalError",
+    "InterfaceError",
+)
+
+
 class LumenClient:
     def __init__(self, api: str, *, timeout: float = 120.0) -> None:
         self.api = api.rstrip("/")
         self._http = httpx.AsyncClient(base_url=self.api, timeout=timeout)
 
     async def execute(self, document: str, variables: dict[str, Any] | None = None) -> Any:
-        response = await self._http.post(
-            "/graphql", json={"query": document, "variables": variables or {}}
-        )
+        try:
+            response = await self._http.post(
+                "/graphql", json={"query": document, "variables": variables or {}}
+            )
+        except httpx.TransportError as exc:
+            raise ApiUnavailable(f"the API did not answer ({type(exc).__name__})") from exc
+        if response.status_code in {502, 503, 504}:
+            raise ApiUnavailable(f"the API answered {response.status_code}")
         response.raise_for_status()
         body = response.json()
         if body.get("errors"):
-            raise GraphQLError("; ".join(e.get("message", "") for e in body["errors"]))
+            message = "; ".join(e.get("message", "") for e in body["errors"])
+            if any(marker in message for marker in UNAVAILABLE_MARKERS):
+                raise ApiUnavailable(message)
+            raise GraphQLError(message)
         return body["data"]
 
     async def subscribe(

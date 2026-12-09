@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # GraphRAG. GRAPH_ENABLED=false skips the graph stages (vector answers still work).
     graph_enabled: bool = True
     graph_concurrency: int = Field(default=4, ge=1, le=32)
+    # The longest a worker job may run. Indexing a 15-page report took about 25 min on an
+    # M1 MacBook Air with a 4B model; past this the job is cancelled and its run failed.
+    job_timeout_minutes: int = Field(default=120, ge=5)
     graph_max_reports: int = Field(default=40, ge=0)
     graph_structured_max_tokens: int = Field(default=2048, ge=256)
     local_search_entities: int = Field(default=10, ge=1, le=100)
