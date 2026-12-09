@@ -5,6 +5,7 @@ from app.providers.base import ChatModel, Embedder, Reranker
 
 
 def build_embedder(settings: Settings) -> Embedder:
+    """Ollama embeddings by default; fastembed (CPU, in-process) when configured, as CI does."""
     if settings.embed_provider == "fastembed":
         from app.providers.fastembed_embedder import FastEmbedEmbedder
 
@@ -25,6 +26,7 @@ def build_embedder(settings: Settings) -> Embedder:
 
 
 def build_chat_model(settings: Settings) -> ChatModel:
+    """The chat model named by LLM_PROVIDER: ollama (default), anthropic or openai."""
     if settings.llm_provider == "anthropic":
         from app.providers.anthropic import AnthropicChat
 
@@ -49,6 +51,7 @@ def build_chat_model(settings: Settings) -> ChatModel:
 
 
 def build_reranker(settings: Settings) -> Reranker | None:
+    """The cross-encoder, or None when RERANKER_MODEL is empty."""
     if not settings.reranker_model:
         return None
     from app.retrieval.rerank import FastEmbedReranker

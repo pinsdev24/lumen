@@ -23,10 +23,14 @@ RETRY_AFTER_SECONDS = 300.0
 
 
 class RerankerUnavailable(RuntimeError):
+    """The reranker model could not be loaded recently; retrieval falls back to fused order."""
+
     pass
 
 
 class FastEmbedReranker:
+    """A cross-encoder run by fastembed on the CPU, loaded lazily and shared by every job."""
+
     def __init__(self, model_name: str, cache_dir: str | None = None) -> None:
         self.name = model_name
         self._cache_dir = cache_dir

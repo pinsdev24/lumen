@@ -34,6 +34,8 @@ const STRATEGIES: { value: ChunkStrategy; label: string }[] = [
   { value: "FIXED", label: "Fixed-size" },
 ];
 
+/** Browse a document's chunks for either strategy, a page at a time, with each chunk's
+ * heading path, pages and token count: the input both retrievers search. */
 export function ChunkExplorer({ documentId }: { documentId: string }) {
   const [strategy, setStrategy] = useState<ChunkStrategy>("STRUCTURE");
   const [limit, setLimit] = useState(PAGE_SIZE);

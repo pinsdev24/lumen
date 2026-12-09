@@ -11,6 +11,8 @@ CHUNK_SIZE = 1024 * 1024
 
 
 class InvalidUpload(ValueError):
+    """An upload that is not a PDF or is too large."""
+
     pass
 
 

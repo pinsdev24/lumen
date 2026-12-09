@@ -1,3 +1,8 @@
+"""Root GraphQL types: Query, Mutation and Subscription, assembled into one schema.
+
+The schema is exported to schema.graphql (`make schema`); a test fails if the file
+drifts from this code, and the frontend generates its TypeScript types from it."""
+
 import uuid
 from collections.abc import AsyncGenerator
 from importlib.metadata import PackageNotFoundError, version

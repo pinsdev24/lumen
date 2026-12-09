@@ -1,3 +1,5 @@
+"""GraphQL types shared by several resolvers: health, pipeline events and chunks."""
+
 from datetime import datetime
 from enum import Enum
 

@@ -1,3 +1,5 @@
+"""Per-request GraphQL context: the long-lived resources the API opened at startup."""
+
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -24,6 +26,8 @@ class AppResources:
 
 
 class Context(BaseContext):
+    """Strawberry context: gives resolvers the shared `AppResources`."""
+
     def __init__(self, resources: AppResources) -> None:
         super().__init__()
         self.resources = resources

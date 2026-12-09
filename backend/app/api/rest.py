@@ -22,6 +22,8 @@ router = APIRouter(prefix="/api")
 
 
 class UploadResponse(BaseModel):
+    """What an upload returns: the document, its new run, and whether the PDF was already known."""
+
     document_id: uuid.UUID
     run_id: uuid.UUID
     duplicate: bool
@@ -34,6 +36,10 @@ def _resources(request: Request) -> AppResources:
 
 @router.post("/documents", status_code=201)
 async def upload_document(request: Request, file: UploadFile) -> UploadResponse:
+    """Store an uploaded PDF and queue a pipeline run for it.
+
+    Uploads go through REST rather than GraphQL because multipart file uploads are not
+    part of the GraphQL spec, and a plain `curl -F` works from any shell."""
     resources = _resources(request)
     settings = resources.settings
     if resources.sessions is None or resources.queue is None:
@@ -54,6 +60,7 @@ async def upload_document(request: Request, file: UploadFile) -> UploadResponse:
 
 @router.get("/documents/{document_id}/file")
 async def document_file(request: Request, document_id: uuid.UUID) -> FileResponse:
+    """Serve a document's original PDF, which the browser renders with pdf.js."""
     resources = _resources(request)
     if resources.sessions is None:
         raise HTTPException(503, "The database is not available.")

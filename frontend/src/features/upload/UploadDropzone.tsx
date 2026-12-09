@@ -6,6 +6,7 @@ import { cx } from "@/components/ui/cx";
 import { Upload } from "@/components/ui/icons";
 import { uploadDocument } from "@/lib/api";
 
+/** Drop or pick a PDF; it is uploaded over REST and the page opens on the live pipeline. */
 export function UploadDropzone() {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);

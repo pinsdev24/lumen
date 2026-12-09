@@ -53,6 +53,11 @@ _KEYWORD_SQL = text(
 
 @dataclass(slots=True)
 class Candidate:
+    """A chunk considered for an answer, with its score and rank at every step.
+
+    The retrieval inspector draws these fields, so a passage that was not used still
+    shows where it ranked and why it fell out."""
+
     chunk_id: uuid.UUID
     ordinal: int
     text: str
@@ -81,6 +86,8 @@ class Candidate:
 
 @dataclass(slots=True)
 class RetrievalResult:
+    """Every candidate, the step timings, and which reranker ran (or why none did)."""
+
     candidates: list[Candidate]
     timings_ms: dict[str, float] = field(default_factory=dict)
     reranker: str | None = None
@@ -88,6 +95,7 @@ class RetrievalResult:
 
     @property
     def selected(self) -> list[Candidate]:
+        """The candidates that became numbered passages, in final order."""
         chosen = [c for c in self.candidates if c.selected]
         return sorted(chosen, key=lambda c: c.rerank_rank or c.fused_rank)
 
@@ -102,6 +110,7 @@ async def dense_search(
     # The document filter runs after the HNSW scan; an iterative scan keeps reading the
     # index until `limit` rows pass the filter (pgvector >= 0.8). Order is re-applied
     # below because relaxed_order may return near-ties slightly out of order.
+    """Nearest chunks to the question vector by cosine similarity, best first."""
     await session.execute(text("SET LOCAL hnsw.iterative_scan = relaxed_order"))
     distance = Chunk.embedding.cosine_distance(list(vector))
     rows = await session.execute(
@@ -125,6 +134,7 @@ async def keyword_search(
     query: str,
     limit: int,
 ) -> list[tuple[uuid.UUID, float]]:
+    """Chunks matching the question's words by full-text search, best first."""
     rows = await session.execute(
         _KEYWORD_SQL,
         {
@@ -154,6 +164,11 @@ async def retrieve(
     top_k: int = 6,
     reranker_name: str | None = None,
 ) -> RetrievalResult:
+    """Hybrid retrieval for one question.
+
+    Dense and keyword search each return `candidates_per_retriever` chunks; RRF merges
+    them; the cross-encoder reorders the first `rerank_top`; the best `top_k` are
+    marked selected and become the answer's numbered passages."""
     timings: dict[str, float] = {}
 
     start = time.perf_counter()

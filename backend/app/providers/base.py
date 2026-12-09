@@ -9,12 +9,16 @@ from typing import Any, Protocol, runtime_checkable
 
 @dataclass(frozen=True, slots=True)
 class ChatMessage:
+    """One turn of a conversation."""
+
     role: str  # "user" | "assistant"; the system prompt is passed separately
     content: str
 
 
 @dataclass(frozen=True, slots=True)
 class Usage:
+    """Tokens a model call consumed."""
+
     input_tokens: int
     output_tokens: int
 
@@ -44,6 +48,8 @@ class EmbeddingError(RuntimeError):
 
 @runtime_checkable
 class Embedder(Protocol):
+    """Turns texts into vectors of `dimensions` floats."""
+
     dimensions: int
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]: ...
@@ -51,11 +57,15 @@ class Embedder(Protocol):
 
 @runtime_checkable
 class Reranker(Protocol):
+    """Scores passages against a query; higher is more relevant."""
+
     async def rerank(self, query: str, passages: Sequence[str]) -> list[float]: ...
 
 
 @runtime_checkable
 class ChatModel(Protocol):
+    """A chat model that streams answers and returns schema-constrained JSON."""
+
     provider: str
     model: str
 

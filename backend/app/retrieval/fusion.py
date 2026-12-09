@@ -13,6 +13,7 @@ DEFAULT_K = 60
 def reciprocal_rank_fusion[T: Hashable](
     rankings: Sequence[Sequence[T]], k: int = DEFAULT_K
 ) -> dict[T, float]:
+    """Fuse rankings into one score per item, highest first."""
     scores: dict[T, float] = {}
     for ranking in rankings:
         for rank, item in enumerate(ranking, start=1):

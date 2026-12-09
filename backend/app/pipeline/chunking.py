@@ -19,6 +19,7 @@ Strategy = Literal["fixed", "structure"]
 
 
 def count_tokens(text: str) -> int:
+    """Approximate token count (words x 4/3), at least 1."""
     return max(1, round(len(text.split()) * 4 / 3))
 
 
@@ -31,6 +32,8 @@ def embedding_input(text: str, heading_path: list[str]) -> str:
 
 @dataclass(slots=True)
 class ChunkDraft:
+    """A chunk before it is stored: text, heading path and the boxes it covers."""
+
     strategy: Strategy
     ordinal: int
     text: str
@@ -65,6 +68,8 @@ def _merge_boxes(boxes: Iterable[BBox]) -> list[BBox]:
 def fixed_chunks(
     blocks: list[TextBlock], max_tokens: int = 300, overlap_tokens: int = 50
 ) -> list[ChunkDraft]:
+    """Sliding windows of about `max_tokens` over the document's words, each
+    overlapping the previous one by `overlap_tokens`. Headings are ignored."""
     if overlap_tokens >= max_tokens:
         raise ValueError("overlap must be smaller than the chunk size")
     words: list[tuple[str, BBox]] = [(w, b.bbox) for b in blocks for w in b.text.split()]
@@ -99,6 +104,10 @@ def _split_long_block(block: TextBlock, max_tokens: int) -> list[TextBlock]:
 
 
 def structure_chunks(blocks: list[TextBlock], max_tokens: int = 400) -> list[ChunkDraft]:
+    """One chunk per section, split when a section exceeds `max_tokens`.
+
+    A heading closes the current chunk and updates the heading path, so a chunk never
+    spans two sections and always knows where it sits in the outline."""
     chunks: list[ChunkDraft] = []
     path: list[tuple[int, str]] = []  # (level, heading text)
     pending: list[TextBlock] = []

@@ -17,6 +17,8 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
 class AnthropicChat:
+    """Claude through the Anthropic API."""
+
     provider = "anthropic"
 
     def __init__(self, api_key: str, model: str, *, client: anthropic.AsyncAnthropic | None = None):

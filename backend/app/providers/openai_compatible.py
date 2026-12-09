@@ -11,6 +11,8 @@ from app.providers.base import ChatError, ChatMessage, Usage, parse_json_reply
 
 
 class OpenAICompatibleChat:
+    """Any server that speaks the OpenAI chat completions API (OpenAI, vLLM, LM Studio...)."""
+
     provider = "openai"
 
     def __init__(

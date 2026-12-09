@@ -14,6 +14,8 @@ from app.providers.base import EmbeddingError
 
 
 class FastEmbedEmbedder:
+    """Embeddings computed in-process on the CPU with fastembed (ONNX). No server needed."""
+
     def __init__(
         self,
         model: str,

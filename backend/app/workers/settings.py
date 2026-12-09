@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 async def startup(ctx: dict[str, Any]) -> None:
+    """Open the worker's connections and providers once, shared by every job."""
     settings = get_settings()
     ctx["settings"] = settings
     setup_tracing("lumen-worker", settings.otel_exporter_otlp_endpoint)
@@ -45,6 +46,7 @@ async def startup(ctx: dict[str, Any]) -> None:
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
+    """Flush traces and close the worker's connections."""
     shutdown_tracing()
     await ctx["graph"].close()
     await ctx["chat"].aclose()
@@ -128,6 +130,8 @@ async def answer_question(ctx: dict[str, Any], question_id: str) -> bool:
 
 
 class WorkerSettings:
+    """arq configuration: the two jobs, and up to four running at once."""
+
     functions: ClassVar[list[Any]] = [run_pipeline, answer_question]
     on_startup = startup
     on_shutdown = shutdown

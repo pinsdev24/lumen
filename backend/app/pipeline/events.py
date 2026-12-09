@@ -14,6 +14,8 @@ from pydantic import BaseModel, Field
 
 
 class Stage(StrEnum):
+    """The pipeline stages, named as the browser shows them."""
+
     PARSE = "parse"
     CHUNK = "chunk"
     EMBED = "embed"
@@ -39,6 +41,8 @@ PIPELINE_ORDER: tuple[Stage, ...] = (
 
 
 class EventKind(StrEnum):
+    """What happened to a stage."""
+
     STARTED = "started"
     PROGRESS = "progress"
     COMPLETED = "completed"
@@ -46,6 +50,8 @@ class EventKind(StrEnum):
 
 
 class PipelineEvent(BaseModel):
+    """One event of a run. `data` carries the stage's summary (counts, sizes, merges...)."""
+
     run_id: UUID
     stage: Stage
     kind: EventKind

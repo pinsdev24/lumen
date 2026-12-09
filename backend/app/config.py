@@ -8,6 +8,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """Every setting, read from the environment and `.env` (see `.env.example`).
+
+    Each one has a default that works with `docker compose`, so `make up` needs no
+    configuration."""
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "lumen"
@@ -87,4 +92,5 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    """Read the settings from the environment."""
     return Settings()

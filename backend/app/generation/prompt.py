@@ -38,6 +38,7 @@ _CITATION = re.compile(r"\[(\d{1,3}(?:\s*[,;]\s*\d{1,3})*)\]")
 
 
 def format_passage(number: int, candidate: Candidate) -> str:
+    """One numbered passage for the prompt, with its section and pages."""
     pages = (
         f"page {candidate.page_start}"
         if candidate.page_start == candidate.page_end
@@ -51,6 +52,8 @@ def format_passage(number: int, candidate: Candidate) -> str:
 def build_messages(
     question: str, passages: Sequence[Candidate], notes: str = ""
 ) -> list[ChatMessage]:
+    """The user message: graph notes (if any, marked as not citable), the numbered
+    passages, then the question."""
     context = "\n\n".join(format_passage(i, c) for i, c in enumerate(passages, start=1))
     graph = f"Knowledge graph notes (do not cite):\n{notes.strip()}\n\n" if notes else ""
     user = f"{graph}Passages:\n\n{context}\n\nQuestion: {question.strip()}"
@@ -59,6 +62,8 @@ def build_messages(
 
 @dataclass(frozen=True, slots=True)
 class CitationCheck:
+    """The [n] markers found in an answer, split into valid and invalid."""
+
     cited: list[int]  # valid passage numbers, in order of first appearance
     invalid: list[int]  # numbers that match no passage
 
