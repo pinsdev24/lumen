@@ -110,7 +110,8 @@ demo-snapshot: $(CHECK_OLLAMA) ## Record the static demo into frontend/public/de
 		--api http://api:8000 $(DEMO_ARGS)
 
 demo-preview: ## Build the static demo and serve it at http://localhost:4000/lumen/
-	cd frontend && npm run build:demo
+	@command -v npm >/dev/null || { echo "The preview builds on this machine: install Node.js 20.9 or later first."; exit 1; }
+	cd frontend && { [ -d node_modules ] || npm ci; } && npm run build:demo
 	mkdir -p .demo-site && ln -sfn ../frontend/out .demo-site/lumen
 	@echo "Static demo: http://localhost:4000/lumen/"
 	python3 -m http.server 4000 --directory .demo-site
