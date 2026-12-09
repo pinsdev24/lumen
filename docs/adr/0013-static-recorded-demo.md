@@ -38,8 +38,10 @@ events, so it can be replayed if those are recorded faithfully.
 - **The static build answers from the snapshot.** With `NEXT_PUBLIC_DEMO=1` the urql
   client uses one exchange (src/lib/demo) instead of HTTP and WebSocket: queries are
   looked up, subscriptions replay their recorded events on a timer. Answers keep the
-  model's real pace with pauses over 2.5 s shortened; a pipeline run keeps its rhythm,
-  squeezed into about 20 s. Asking a recorded question again replays it; anything else is
+  model's real pace with pauses over 1.5 s shortened, and the model's reasoning plays in
+  4 s (qwen3 reasons even with thinking off, and its chat template drops the opening
+  `<think>` tag, which the replay puts back so the UI folds the reasoning away); a
+  pipeline run keeps its rhythm, squeezed into about 20 s. Asking a recorded question again replays it; anything else is
   refused with a pointer to running Lumen locally.
 - **The UI says what it is.** A banner states that everything is recorded and links to
   the repository. The question boxes become lists of recorded questions and comparisons,

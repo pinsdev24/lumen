@@ -8,7 +8,7 @@ export function DemoBanner() {
       <p className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-2 gap-y-1 px-6 py-2 text-[13px] text-muted">
         <span className="font-medium text-foreground">Recorded demo.</span>
         <span>
-          Every answer, graph and pipeline run here was recorded with a local model and replays as it happened.
+          Every answer, graph and pipeline run here was recorded with a local model on a laptop. Answers replay at their recorded pace, with long pauses and the model’s reasoning sped up.
         </span>
         <a
           href={REPO_URL}

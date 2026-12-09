@@ -102,7 +102,7 @@ describe("replaySubscription", () => {
   it("replays an answer's events with long waits shortened", () => {
     const replay = replaySubscription(snapshot, "QuestionEvents", { questionId: "q1" });
     expect(replay).toEqual({
-      at: [400, 2900],
+      at: [400, 1900],
       data: [{ questionEvents: { kind: "STATUS" } }, { questionEvents: { kind: "ANSWERED" } }],
     });
   });

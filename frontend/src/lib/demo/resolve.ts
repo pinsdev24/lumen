@@ -1,6 +1,6 @@
 /** Answers the UI's GraphQL operations from a recorded snapshot. Pure apart from the
  * set of questions being replayed, so it is unit tested without a browser. */
-import { answerSchedule, runSchedule } from "./schedule";
+import { answerReplay, runSchedule } from "./schedule";
 import { variablesKey, type Snapshot } from "./snapshot";
 
 type Data = Record<string, unknown>;
@@ -118,10 +118,8 @@ export function replaySubscription(snapshot: Snapshot, name: string, variables: 
   if (name === "QuestionEvents") {
     const events = snapshot.questionEvents[String(variables.questionId)];
     if (!events) return { error: MISSING };
-    return {
-      at: answerSchedule(events.map((e) => e.t)),
-      data: events.map((e) => ({ questionEvents: e.event })),
-    };
+    const replay = answerReplay(events);
+    return { at: replay.at, data: replay.events.map((event) => ({ questionEvents: event })) };
   }
   if (name === "RunEvents") {
     const run = recorded(snapshot, "RunReplay", { runId: variables.runId })?.run as
