@@ -9,6 +9,8 @@ from pydantic import BaseModel, Field
 
 
 class QuestionEventKind(enum.StrEnum):
+    """What a question event reports."""
+
     STATUS = "status"  # a step started: routing, retrieving, generating
     ROUTED = "routed"  # the router chose a mode, with its reason
     RETRIEVAL = "retrieval"  # every candidate with its scores
@@ -21,6 +23,8 @@ TERMINAL_KINDS = frozenset({QuestionEventKind.ANSWERED, QuestionEventKind.FAILED
 
 
 class QuestionEvent(BaseModel):
+    """One event of a question. TOKEN events carry `text`; the others carry `data`."""
+
     question_id: uuid.UUID
     kind: QuestionEventKind
     message: str = ""
@@ -30,8 +34,10 @@ class QuestionEvent(BaseModel):
 
 
 def question_channel(question_id: uuid.UUID) -> str:
+    """Redis stream key holding the events of one question."""
     return f"lumen:question:{question_id}:events"
 
 
 def is_terminal(event: QuestionEvent) -> bool:
+    """A question ends when it is answered or fails."""
     return event.kind in TERMINAL_KINDS

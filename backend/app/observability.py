@@ -40,6 +40,7 @@ def setup_tracing(service_name: str, endpoint: str | None) -> bool:
 
 
 def shutdown_tracing() -> None:
+    """Flush pending spans before the process exits."""
     provider = trace.get_tracer_provider()
     shutdown = getattr(provider, "shutdown", None)
     if callable(shutdown):
@@ -54,5 +55,6 @@ def set_attributes(span: Span, prefix: str, values: Mapping[str, Any]) -> None:
 
 
 def record_failure(span: Span, exc: BaseException) -> None:
+    """Mark a span as failed with the exception attached."""
     span.record_exception(exc)
     span.set_status(Status(StatusCode.ERROR, str(exc)))

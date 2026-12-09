@@ -12,6 +12,8 @@ TYPES: tuple[QuestionType, ...] = ("fact", "multi_hop", "theme")
 
 @dataclass(frozen=True, slots=True)
 class EvalQuestion:
+    """A question with its expected type, evidence phrases and key points."""
+
     id: str
     type: QuestionType
     question: str
@@ -21,12 +23,16 @@ class EvalQuestion:
 
 @dataclass(frozen=True, slots=True)
 class EvalSet:
+    """A document and the questions asked about it."""
+
     name: str
     document: Path
     questions: tuple[EvalQuestion, ...]
 
 
 class InvalidEvalSet(ValueError):
+    """The YAML file does not describe a valid eval set."""
+
     pass
 
 

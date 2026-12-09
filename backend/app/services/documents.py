@@ -22,12 +22,16 @@ from app.pipeline.events import EventKind, Stage
 
 @dataclass(frozen=True, slots=True)
 class Ingestion:
+    """Result of an upload: the document, the run that was queued, and whether the PDF
+    was already known."""
+
     document_id: uuid.UUID
     run_id: uuid.UUID
     duplicate: bool
 
 
 def run_config(settings: Settings) -> dict[str, int]:
+    """The chunking settings a run records, so a replay shows what produced its chunks."""
     return {
         "fixed_chunk_tokens": settings.fixed_chunk_tokens,
         "fixed_chunk_overlap": settings.fixed_chunk_overlap,
@@ -79,6 +83,7 @@ async def start_run(
 
 
 async def mark_run_started(session: AsyncSession, run_id: uuid.UUID) -> None:
+    """Mark a run as running."""
     await session.execute(
         update(PipelineRun)
         .where(PipelineRun.id == run_id)

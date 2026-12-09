@@ -32,6 +32,8 @@ from app.retrieval.search import Candidate
 
 @dataclass(slots=True)
 class GraphRetrieval:
+    """A graph search's passages and notes, plus the answer path and its cost."""
+
     passages: list[Candidate]
     notes: str
     entities: list[dict[str, Any]] = field(default_factory=list)
@@ -41,6 +43,7 @@ class GraphRetrieval:
     usage: Usage = field(default_factory=lambda: Usage(0, 0))
 
     def path(self) -> dict[str, Any]:
+        """The entities, relations and communities used, stored as the answer path."""
         return {
             "entities": self.entities,
             "relations": self.relations,
@@ -112,6 +115,10 @@ async def local_search(
     relations_k: int = 30,
     top_k: int = 6,
 ) -> GraphRetrieval:
+    """Local search: start from the entities nearest the question and walk outwards.
+
+    The seeds' strongest relations and their communities become notes; the chunks that
+    mention the seeds or support those relations become the numbered passages."""
     timings: dict[str, float] = {}
     start = time.perf_counter()
     [vector] = await embedder.embed([question])
@@ -235,6 +242,11 @@ async def global_search(
     concurrency: int = 4,
     max_tokens: int = 1024,
 ) -> GraphRetrieval:
+    """Global search, map-reduce style over community reports.
+
+    Map: the model scores the points of each top community report for this question
+    (concurrently). Reduce: the best points become notes, and the chunks behind the
+    best communities become the numbered passages."""
     timings: dict[str, float] = {}
     start = time.perf_counter()
     every = [c for c in await store.document_communities(driver, document_id) if c.size > 1]

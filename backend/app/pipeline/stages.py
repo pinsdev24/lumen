@@ -14,6 +14,10 @@ from app.workers.pipeline import StageContext, StageHandler
 
 
 async def parse(ctx: StageContext) -> dict[str, Any]:
+    """Parse the PDF into pages and text blocks, reporting progress page by page.
+
+    pdfplumber is synchronous, so it runs in a thread and hands progress back to the
+    event loop through a queue."""
     deps = ctx.require_deps()
     loop = asyncio.get_running_loop()
     pages: asyncio.Queue[tuple[int, int] | None] = asyncio.Queue()
@@ -52,6 +56,7 @@ async def parse(ctx: StageContext) -> dict[str, Any]:
 
 
 async def chunk(ctx: StageContext) -> dict[str, Any]:
+    """Cut the parsed blocks with both strategies and replace the document's chunks."""
     deps = ctx.require_deps()
     parsed: ParsedDocument = ctx.artifacts["parsed"]
     if not parsed.blocks:
@@ -96,6 +101,7 @@ async def chunk(ctx: StageContext) -> dict[str, Any]:
 
 
 async def embed(ctx: StageContext) -> dict[str, Any]:
+    """Embed every chunk in batches, committing each batch so progress is real."""
     deps = ctx.require_deps()
     async with deps.sessions() as session:
         rows = (
@@ -127,6 +133,7 @@ async def embed(ctx: StageContext) -> dict[str, Any]:
 
 
 async def index(ctx: StageContext) -> dict[str, Any]:
+    """Refresh index statistics and mark the document ready for vector questions."""
     deps = ctx.require_deps()
     async with deps.sessions() as session:
         # Fresh statistics so the planner uses the HNSW and GIN indexes right away.

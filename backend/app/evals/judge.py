@@ -63,6 +63,8 @@ key point, using its number."""
 
 @dataclass(slots=True)
 class Grade:
+    """The judge's verdict on one answer."""
+
     faithfulness: float | None  # supported claims / claims; None if no claims
     claims: list[dict[str, Any]]
     coverage: float | None  # covered key points / key points; None if none given
@@ -82,6 +84,8 @@ async def grade(
     *,
     max_tokens: int = 1024,
 ) -> Grade:
+    """Grade one answer with two judge calls: faithfulness (are its claims supported by
+    the passages?) and coverage (which expected key points does it make?)."""
     usage = Usage(0, 0)
     faithful: float | None = None
     claims: list[dict[str, Any]] = []

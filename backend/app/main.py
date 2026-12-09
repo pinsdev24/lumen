@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Open the shared connections (Postgres, Redis, arq queue, Neo4j) once per process
+    and close them on shutdown."""
     settings: Settings = app.state.settings
     engine = make_engine(settings.database_url)
     redis = Redis.from_url(settings.redis_url, decode_responses=True)
@@ -58,10 +60,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 async def get_context(connection: HTTPConnection) -> Context:
+    """Build the GraphQL context for an HTTP request or a WebSocket connection."""
     return Context(connection.app.state.resources)
 
 
 def create_app(settings: Settings | None = None, *, use_lifespan: bool = True) -> FastAPI:
+    """Build the FastAPI app: CORS, GraphQL at /graphql, the REST routes and /healthz.
+
+    Tests pass `use_lifespan=False` and install their own resources."""
     settings = settings or get_settings()
     app = FastAPI(title="Lumen API", lifespan=lifespan if use_lifespan else None)
     app.state.settings = settings

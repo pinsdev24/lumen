@@ -29,6 +29,7 @@ BATCH = 500
 
 
 def schema_statements(dimensions: int) -> tuple[str, ...]:
+    """Constraints and the entity vector index, sized to the embedding model."""
     return (
         "CREATE CONSTRAINT document_id IF NOT EXISTS FOR (d:Document) REQUIRE d.id IS UNIQUE",
         "CREATE CONSTRAINT chunk_id IF NOT EXISTS FOR (c:Chunk) REQUIRE c.id IS UNIQUE",
@@ -43,6 +44,7 @@ def schema_statements(dimensions: int) -> tuple[str, ...]:
 
 
 def make_driver(uri: str, user: str, password: str) -> AsyncDriver:
+    """Async Neo4j driver."""
     return AsyncGraphDatabase.driver(uri, auth=(user, password))
 
 
@@ -64,6 +66,7 @@ def _batches(rows: Sequence[dict[str, Any]]) -> list[Sequence[dict[str, Any]]]:
 
 
 async def delete_document_graph(driver: AsyncDriver, document_id: uuid.UUID) -> None:
+    """Remove a document's entities and communities before it is rebuilt."""
     doc = str(document_id)
     await _run(driver, "MATCH (c:Community {document_id: $doc}) DETACH DELETE c", doc=doc)
     await _run(driver, "MATCH (e:Entity {document_id: $doc}) DETACH DELETE e", doc=doc)
@@ -160,6 +163,7 @@ async def write_entities(
 async def write_communities(
     driver: AsyncDriver, document_id: uuid.UUID, communities: list[Community]
 ) -> None:
+    """Replace a document's communities and link them to their entities and parents."""
     doc = str(document_id)
     await _run(driver, "MATCH (c:Community {document_id: $doc}) DETACH DELETE c", doc=doc)
     rows = [_community_row(c) for c in communities]
@@ -208,6 +212,7 @@ def _community_row(c: Community) -> dict[str, Any]:
 
 
 async def update_reports(driver: AsyncDriver, communities: list[Community]) -> None:
+    """Store titles, summaries, findings and ratings once the reports are written."""
     rows = [_community_row(c) for c in communities]
     for batch in _batches(rows):
         await _run(
@@ -227,6 +232,8 @@ async def update_reports(driver: AsyncDriver, communities: list[Community]) -> N
 
 @dataclass(slots=True)
 class EntityRecord:
+    """An entity as read back from Neo4j."""
+
     id: str
     name: str
     type: str
@@ -241,6 +248,8 @@ class EntityRecord:
 
 @dataclass(slots=True)
 class RelationRecord:
+    """A relation as read back from Neo4j."""
+
     id: str
     source_id: str
     target_id: str
@@ -251,6 +260,8 @@ class RelationRecord:
 
 @dataclass(slots=True)
 class CommunityRecord:
+    """A community and its report as read back from Neo4j."""
+
     id: str
     level: int
     title: str
@@ -322,6 +333,7 @@ _COMMUNITY_FIELDS = """
 
 
 async def document_entities(driver: AsyncDriver, document_id: uuid.UUID) -> list[EntityRecord]:
+    """Every entity of a document."""
     rows = await _run(
         driver,
         f"MATCH (e:Entity {{document_id: $doc}}) RETURN {_ENTITY_FIELDS} "
@@ -332,6 +344,7 @@ async def document_entities(driver: AsyncDriver, document_id: uuid.UUID) -> list
 
 
 async def document_relations(driver: AsyncDriver, document_id: uuid.UUID) -> list[RelationRecord]:
+    """Every relation between a document's entities."""
     rows = await _run(
         driver,
         """
@@ -348,6 +361,7 @@ async def document_relations(driver: AsyncDriver, document_id: uuid.UUID) -> lis
 async def document_communities(
     driver: AsyncDriver, document_id: uuid.UUID, level: int | None = None
 ) -> list[CommunityRecord]:
+    """A document's communities, optionally at one level."""
     rows = await _run(
         driver,
         f"""
@@ -363,6 +377,7 @@ async def document_communities(
 
 
 async def get_entities(driver: AsyncDriver, ids: Sequence[str]) -> list[EntityRecord]:
+    """Entities by id."""
     rows = await _run(
         driver,
         f"MATCH (e:Entity) WHERE e.id IN $ids RETURN {_ENTITY_FIELDS}",
@@ -373,6 +388,7 @@ async def get_entities(driver: AsyncDriver, ids: Sequence[str]) -> list[EntityRe
 
 
 async def get_communities(driver: AsyncDriver, ids: Sequence[str]) -> list[CommunityRecord]:
+    """Communities by id."""
     rows = await _run(
         driver,
         f"MATCH (c:Community) WHERE c.id IN $ids RETURN {_COMMUNITY_FIELDS}",
@@ -383,6 +399,7 @@ async def get_communities(driver: AsyncDriver, ids: Sequence[str]) -> list[Commu
 
 
 async def entity_relations(driver: AsyncDriver, entity_id: str) -> list[RelationRecord]:
+    """Every relation that starts or ends at one entity."""
     rows = await _run(
         driver,
         """

@@ -18,6 +18,7 @@ STREAM_MAX_LEN = 10_000
 
 
 async def append(redis: Redis, key: str, event: BaseModel) -> None:
+    """Add an event to a stream, capping its length and refreshing its expiry."""
     await redis.xadd(key, {"event": event.model_dump_json()}, maxlen=STREAM_MAX_LEN)
     await redis.expire(key, STREAM_TTL_SECONDS)
 
@@ -44,6 +45,7 @@ async def read_stream[E: BaseModel](
 
 
 async def publish(redis: Redis, event: PipelineEvent) -> None:
+    """Add a pipeline event to its run's stream."""
     await append(redis, run_channel(event.run_id), event)
 
 

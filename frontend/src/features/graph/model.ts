@@ -14,6 +14,7 @@ export function communitySlots(communities: Community[]): Map<string, number> {
   return new Map(fine.map((c, i) => [c.id, i < MAX_SLOTS ? i : -1]));
 }
 
+/** Entities and relations as canvas nodes and links, each node coloured by its community. */
 export function toGraph(
   entities: Entity[],
   relations: Relation[],

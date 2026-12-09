@@ -30,6 +30,7 @@ export const INITIAL: AnswerState = {
   error: null,
 };
 
+/** The view state of a question read from the API (a finished one, or the start of a live one). */
 export function fromQuestion(question: QuestionData): AnswerState {
   return {
     status: question.status,
@@ -84,6 +85,7 @@ export function applyQuestionEvent(state: AnswerState, event: QuestionStreamEven
   }
 }
 
+/** Whether the question is still being answered, so its events should be followed. */
 export function isActive(status: QuestionStatus): boolean {
   return status === "QUEUED" || status === "RETRIEVING" || status === "GENERATING";
 }
@@ -92,7 +94,6 @@ export type AnswerPart = { kind: "text"; text: string } | { kind: "cite"; number
 
 const CITATION = /\[(\d{1,3}(?:\s*[,;]\s*\d{1,3})*)\]/g;
 
-/** Split an answer into plain text and citation markers like [1] or [2, 3]. */
 export type Reasoning = {
   /** The model's thinking, or null when it showed none. */
   reasoning: string | null;
@@ -122,6 +123,7 @@ export function splitReasoning(text: string): Reasoning {
   return { reasoning: null, answer: text, thinking: false };
 }
 
+/** Split an answer into plain text and citation markers like [1] or [2, 3]. */
 export function splitCitations(answer: string): AnswerPart[] {
   const parts: AnswerPart[] = [];
   let last = 0;
@@ -135,6 +137,7 @@ export function splitCitations(answer: string): AnswerPart[] {
   return parts;
 }
 
+/** The candidates that went into the prompt, by the number the answer cites them with. */
 export function passageByNumber(question: QuestionData | null): Map<number, Candidate> {
   const map = new Map<number, Candidate>();
   for (const candidate of question?.candidates ?? []) {

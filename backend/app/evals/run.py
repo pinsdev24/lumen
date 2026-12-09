@@ -31,6 +31,7 @@ DEFAULT_STRATEGIES = "auto,vector,graph_local,graph_global,fused"
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Command-line options (see `make help` for the usual invocations)."""
     parser = argparse.ArgumentParser(prog="python -m app.evals.run", description=__doc__)
     parser.add_argument("eval_set", type=Path)
     parser.add_argument(
@@ -79,6 +80,7 @@ def output_suffix(config: EvalConfig) -> str:
 
 
 async def main(argv: list[str] | None = None) -> int:
+    """Run an eval set and write its JSON and Markdown reports. Returns the exit code."""
     from app.workers.settings import answer_deps, shutdown, startup
 
     args = parse_args(argv)

@@ -93,6 +93,8 @@ def normalize_name(name: str) -> str:
 
 @dataclass(slots=True)
 class RawEntity:
+    """An entity as one chunk mentions it, before resolution."""
+
     name: str
     type: str
     description: str
@@ -105,6 +107,8 @@ class RawEntity:
 
 @dataclass(slots=True)
 class RawRelation:
+    """A relation between two entities of the same chunk, with a strength from 1 to 10."""
+
     source: str
     target: str
     description: str
@@ -114,6 +118,8 @@ class RawRelation:
 
 @dataclass(slots=True)
 class ChunkExtraction:
+    """What the model found in one chunk, and what it cost."""
+
     chunk_id: uuid.UUID
     entities: list[RawEntity] = field(default_factory=list)
     relations: list[RawRelation] = field(default_factory=list)
@@ -122,6 +128,7 @@ class ChunkExtraction:
 
 
 def user_prompt(text: str, heading_path: list[str]) -> str:
+    """The chunk with its heading path, so the model knows which section it reads."""
     section = " > ".join(heading_path) or "(no heading)"
     return f"Section: {section}\n\nPassage:\n{text.strip()}"
 
@@ -129,6 +136,8 @@ def user_prompt(text: str, heading_path: list[str]) -> str:
 def parse_extraction(
     data: dict[str, Any], chunk_id: uuid.UUID, usage: Usage | None = None
 ) -> ChunkExtraction:
+    """Validate the model's JSON: drop empty or duplicate names, map unknown types to
+    "other", and drop relations whose ends are not entities of this chunk."""
     result = ChunkExtraction(chunk_id=chunk_id, usage=usage or Usage(0, 0))
     seen: dict[str, RawEntity] = {}
     for item in data.get("entities") or []:
@@ -175,6 +184,7 @@ async def extract_chunk(
     *,
     max_tokens: int = 2048,
 ) -> ChunkExtraction:
+    """Extract the entities and relations of one chunk with one structured-output call."""
     data, usage = await chat.complete_json(
         SYSTEM_PROMPT,
         [ChatMessage(role="user", content=user_prompt(text, heading_path))],

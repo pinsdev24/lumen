@@ -46,6 +46,9 @@ class PipelineDeps:
 
 @dataclass
 class StageContext:
+    """What a stage handler receives: the run, its config, earlier stages' results, and
+    helpers to report progress."""
+
     run_id: UUID
     redis: Redis
     config: dict[str, Any] = field(default_factory=dict)
@@ -58,11 +61,13 @@ class StageContext:
     current: Stage | None = None
 
     def require_deps(self) -> PipelineDeps:
+        """The pipeline dependencies, or an error for a stage run without them."""
         if self.deps is None:
             raise RuntimeError("this stage needs pipeline dependencies")
         return self.deps
 
     async def emit(self, event: PipelineEvent) -> None:
+        """Publish an event live (Redis Stream) and persist it for replay (Postgres)."""
         await publish(self.redis, event)
         if self.deps is None:
             return
@@ -86,6 +91,7 @@ class StageContext:
         await retry_db(persist, what=f"run {self.run_id}: saving a {event.kind.value} event")
 
     async def progress(self, stage: Stage, fraction: float, message: str = "", **data: Any) -> None:
+        """Emit a PROGRESS event for a stage, `fraction` between 0 and 1."""
         await self.emit(
             PipelineEvent(
                 run_id=self.run_id,

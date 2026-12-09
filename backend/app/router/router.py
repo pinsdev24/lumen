@@ -123,6 +123,8 @@ answer. Reply in JSON with the type and one short sentence of reason."""
 
 @dataclass(slots=True)
 class Signals:
+    """What the rules noticed in a question, shown in the UI as the route's evidence."""
+
     theme_terms: list[str] = field(default_factory=list)
     multi_hop_terms: list[str] = field(default_factory=list)
     fact_terms: list[str] = field(default_factory=list)
@@ -188,6 +190,7 @@ def signals_for(question: str, entity_names: list[str]) -> Signals:
 
 
 def classify_by_rules(signals: Signals) -> tuple[QuestionType, str]:
+    """Classify from the signals alone, with a reason a person can read."""
     two_parts = TWO_PARTS in signals.multi_hop_terms
     if signals.theme_terms and not signals.entities and not two_parts:
         return "theme", f"Asks about the document as a whole ({signals.theme_terms[0]!r})."

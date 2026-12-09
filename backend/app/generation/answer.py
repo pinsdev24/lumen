@@ -52,6 +52,8 @@ TOKEN_FLUSH_SECONDS = 0.05
 
 @dataclass
 class AnswerDeps:
+    """What answering needs: stores, providers and the retrieval settings."""
+
     sessions: async_sessionmaker[AsyncSession]
     redis: Redis
     embedder: Embedder
@@ -289,6 +291,8 @@ async def retrieve_for_mode(
 
 
 async def choose_route(deps: AnswerDeps, question: Question, document: Document) -> Route:
+    """Run the router for a question. In auto mode the router also gets the names and
+    aliases of the document's graph entities, so it can tell when a question names them."""
     graph_ready = document.graph_status is GraphStatus.READY and deps.graph is not None
     names: list[str] = []
     if question.mode is AnswerMode.AUTO and graph_ready and deps.graph is not None:

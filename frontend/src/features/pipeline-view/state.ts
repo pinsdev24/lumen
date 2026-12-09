@@ -58,15 +58,18 @@ export function applyEvent(state: RunState, event: StageEvent): RunState {
   return { ...state, [event.stage]: next };
 }
 
+/** A stage's state, pending until its first event arrives. */
 export function stageState(state: RunState, stage: Stage): StageState {
   return state[stage] ?? PENDING;
 }
 
+/** How long a finished stage took, from STARTED to COMPLETED (or FAILED). */
 export function durationMs(stage: StageState): number | null {
   if (!stage.startedAt || !stage.finishedAt) return null;
   return Date.parse(stage.finishedAt) - Date.parse(stage.startedAt);
 }
 
+/** A run is over once a stage fails or the last stage reports `run_finished`. */
 export function isFinished(state: RunState): boolean {
   return Object.values(state).some(
     (s) => s?.status === "failed" || (s?.summary && s.summary.run_finished === true),

@@ -53,6 +53,8 @@ class _NoQueue:
 
 @dataclass
 class EvalConfig:
+    """Which strategies to run and how (judge, retrieval only, router only, baseline...)."""
+
     strategies: list[AnswerMode]
     ks: tuple[int, ...] = (3, 6)
     judge: bool = True
@@ -74,6 +76,8 @@ class EvalConfig:
 
 @dataclass
 class Row:
+    """One question answered in one strategy, with every score."""
+
     question_id: str
     type: str
     question: str
@@ -101,6 +105,8 @@ class Row:
 
 @dataclass
 class EvalRun:
+    """A whole eval run: metadata and rows, saved as JSON."""
+
     meta: dict[str, Any]
     rows: list[Row]
 
@@ -115,6 +121,7 @@ class EvalRun:
 
 
 def load_run(path: Path) -> EvalRun:
+    """Read a saved run, used as a baseline for partial runs."""
     return EvalRun.from_dict(json.loads(path.read_text(encoding="utf-8")))
 
 
@@ -274,6 +281,8 @@ async def run_eval(
     config: EvalConfig,
     log: Callable[[str], None] = print,
 ) -> EvalRun:
+    """Index the eval document if needed, then ask every question in every strategy
+    through the same retrieval and generation code the app uses, and score them."""
     settings, sessions = ctx["settings"], ctx["sessions"]
     needs_graph = config.router_only or any(
         s in GRAPH_MODES or s is AnswerMode.AUTO for s in config.strategies

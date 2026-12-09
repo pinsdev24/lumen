@@ -20,6 +20,8 @@ Check = Callable[[], Awaitable[None]]
 
 @dataclass(frozen=True, slots=True)
 class ServiceHealth:
+    """Outcome of one dependency check."""
+
     name: str
     ok: bool
     latency_ms: float
@@ -42,11 +44,14 @@ def _elapsed_ms(started: float) -> float:
 
 
 async def run_checks(checks: Mapping[str, Check], timeout_s: float) -> list[ServiceHealth]:
+    """Run every check concurrently, each with its own timeout."""
     results = await asyncio.gather(*(_timed(n, c, timeout_s) for n, c in checks.items()))
     return list(results)
 
 
 def postgres_check(engine: AsyncEngine) -> Check:
+    """Check that Postgres answers a query."""
+
     async def check() -> None:
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
@@ -55,6 +60,8 @@ def postgres_check(engine: AsyncEngine) -> Check:
 
 
 def redis_check(redis: Redis) -> Check:
+    """Check that Redis answers a ping."""
+
     async def check() -> None:
         await redis.ping()
 
@@ -62,6 +69,8 @@ def redis_check(redis: Redis) -> Check:
 
 
 def neo4j_check(driver: AsyncDriver) -> Check:
+    """Check that Neo4j accepts a connection."""
+
     async def check() -> None:
         await driver.verify_connectivity()
 
@@ -69,6 +78,8 @@ def neo4j_check(driver: AsyncDriver) -> Check:
 
 
 def ollama_check(base_url: str) -> Check:
+    """Check that the Ollama server answers."""
+
     async def check() -> None:
         async with httpx.AsyncClient(base_url=base_url) as client:
             response = await client.get("/api/version")

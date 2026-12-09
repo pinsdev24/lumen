@@ -28,6 +28,8 @@ EMBEDDING_DIMENSIONS = 768
 
 
 class Base(DeclarativeBase):
+    """Declarative base for every table."""
+
     pass
 
 
@@ -37,6 +39,8 @@ def _pg_enum(enum_cls: type[enum.StrEnum], name: str) -> Enum:
 
 
 class DocumentStatus(enum.StrEnum):
+    """Vector side of a document's lifecycle. READY means it answers vector questions."""
+
     UPLOADED = "uploaded"
     PROCESSING = "processing"
     READY = "ready"
@@ -44,6 +48,8 @@ class DocumentStatus(enum.StrEnum):
 
 
 class RunStatus(enum.StrEnum):
+    """Lifecycle of one pipeline run."""
+
     QUEUED = "queued"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
@@ -51,11 +57,15 @@ class RunStatus(enum.StrEnum):
 
 
 class ChunkStrategy(enum.StrEnum):
+    """How a chunk was cut (see app.pipeline.chunking). Both are stored for every document."""
+
     FIXED = "fixed"
     STRUCTURE = "structure"
 
 
 class GraphStatus(enum.StrEnum):
+    """Graph side of a document's lifecycle, tracked apart so vector answers never wait for it."""
+
     PENDING = "pending"
     BUILDING = "building"
     READY = "ready"
@@ -64,6 +74,8 @@ class GraphStatus(enum.StrEnum):
 
 
 class AnswerMode(enum.StrEnum):
+    """Retrieval strategy for a question."""
+
     AUTO = "auto"  # requested only: the router picks one of the modes below
     VECTOR = "vector"
     GRAPH_LOCAL = "graph_local"
@@ -72,6 +84,8 @@ class AnswerMode(enum.StrEnum):
 
 
 class QuestionStatus(enum.StrEnum):
+    """Lifecycle of one question, mirrored by its STATUS events."""
+
     QUEUED = "queued"
     RETRIEVING = "retrieving"
     GENERATING = "generating"
@@ -80,6 +94,8 @@ class QuestionStatus(enum.StrEnum):
 
 
 class Document(Base):
+    """An uploaded PDF. Its SHA-256 is unique, so the same file uploaded twice is one document."""
+
     __tablename__ = "documents"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -107,6 +123,9 @@ class Document(Base):
 
 
 class Chunk(Base):
+    """A passage of a document: text, heading path, page boxes for highlights, its
+    embedding (pgvector) and a generated tsvector for keyword search."""
+
     __tablename__ = "chunks"
     __table_args__ = (
         Index("ix_chunks_document_strategy", "document_id", "strategy", "ordinal"),
@@ -140,6 +159,8 @@ class Chunk(Base):
 
 
 class PipelineRun(Base):
+    """One run of the pipeline over a document, with the chunking settings it used."""
+
     __tablename__ = "pipeline_runs"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

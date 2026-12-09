@@ -49,6 +49,9 @@ def _tokens(usages: list[Usage]) -> dict[str, int]:
 
 
 async def extract_graph(ctx: StageContext) -> dict[str, Any]:
+    """Extract entities and relations from every structure chunk, a few chunks at a time.
+
+    A failed chunk is counted and skipped; the stage fails only if every chunk does."""
     deps = ctx.require_deps()
     if reason := _skip_reason(ctx):
         await _set_graph_status(deps, GraphStatus.SKIPPED)
@@ -110,6 +113,7 @@ async def extract_graph(ctx: StageContext) -> dict[str, Any]:
 
 
 async def resolve_entities(ctx: StageContext) -> dict[str, Any]:
+    """Merge mentions into entities and write the graph to Neo4j."""
     deps = ctx.require_deps()
     if reason := _skip_reason(ctx):
         return {"skipped": True, "reason": reason}
@@ -140,6 +144,7 @@ async def resolve_entities(ctx: StageContext) -> dict[str, Any]:
 
 
 async def communities(ctx: StageContext) -> dict[str, Any]:
+    """Detect communities with Leiden and store them in Neo4j."""
     deps = ctx.require_deps()
     if reason := _skip_reason(ctx):
         return {"skipped": True, "reason": reason}
@@ -161,6 +166,8 @@ async def communities(ctx: StageContext) -> dict[str, Any]:
 
 
 async def summarize(ctx: StageContext) -> dict[str, Any]:
+    """Write a report for the largest communities, coarse level first, then mark the
+    graph ready. Communities without a report are named after their main entity."""
     deps = ctx.require_deps()
     if reason := _skip_reason(ctx):
         return {"skipped": True, "reason": reason}

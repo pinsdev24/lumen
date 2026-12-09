@@ -21,6 +21,8 @@ SEED = 42
 
 @dataclass(slots=True)
 class Community:
+    """A group of closely connected entities at one level, with its report once written."""
+
     id: uuid.UUID
     level: int
     entity_ids: list[uuid.UUID]
@@ -34,12 +36,15 @@ class Community:
 
 @dataclass(slots=True)
 class CommunityResult:
+    """Every community, the modularity of the coarsest partition, and the number of levels."""
+
     communities: list[Community]
     modularity: float
     levels: int
 
 
 def build_graph(entities: list[Entity], relations: list[Relation]) -> nx.Graph:
+    """An undirected networkx graph of the entities, with relation weights summed per pair."""
     graph = nx.Graph()
     for entity in entities:
         graph.add_node(entity.id)
@@ -51,6 +56,10 @@ def build_graph(entities: list[Entity], relations: list[Relation]) -> nx.Graph:
 def detect(
     document_id: uuid.UUID, entities: list[Entity], relations: list[Relation]
 ) -> CommunityResult:
+    """Partition the entity graph with Leiden and keep up to two levels.
+
+    Ids are derived from the document and position, so a rebuild gives stable ids. Each
+    fine community points to the coarse community that holds most of its entities."""
     graph = build_graph(entities, relations)
     if graph.number_of_nodes() == 0:
         return CommunityResult([], 0.0, 0)
@@ -138,6 +147,7 @@ MAX_REPORT_RELATIONS = 60
 def report_prompt(
     community: Community, entities: dict[uuid.UUID, Entity], relations: list[Relation]
 ) -> str:
+    """The community's best-known entities and strongest internal relations, as prompt text."""
     members = set(community.entity_ids)
     ranked = sorted(
         (entities[i] for i in community.entity_ids), key=lambda e: (-e.mentions, e.name)
@@ -162,6 +172,8 @@ async def write_report(
     *,
     max_tokens: int = 2048,
 ) -> Usage:
+    """Ask the model for the community's title, summary, findings and rating, and store
+    them on the community."""
     data, usage = await chat.complete_json(
         REPORT_SYSTEM_PROMPT,
         [ChatMessage(role="user", content=report_prompt(community, entities, relations))],

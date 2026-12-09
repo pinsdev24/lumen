@@ -31,6 +31,8 @@ MAX_DESCRIPTIONS = 4
 
 @dataclass(slots=True)
 class Entity:
+    """One resolved entity: every mention merged into it, its aliases and source chunks."""
+
     id: uuid.UUID
     name: str
     type: str
@@ -43,6 +45,8 @@ class Entity:
 
 @dataclass(slots=True)
 class Relation:
+    """All mentions of a relation between two resolved entities, aggregated."""
+
     id: uuid.UUID
     source_id: uuid.UUID
     target_id: uuid.UUID
@@ -53,6 +57,8 @@ class Relation:
 
 @dataclass(slots=True)
 class Merge:
+    """One merge decision, shown in the pipeline view."""
+
     kept: str
     merged: str
     reason: str  # "same name" | "acronym" | "similar name" | "similar meaning 0.95"
@@ -60,6 +66,8 @@ class Merge:
 
 @dataclass(slots=True)
 class ResolvedGraph:
+    """The resolved graph, the merges that produced it, and the mention count before."""
+
     entities: list[Entity]
     relations: list[Relation]
     merges: list[Merge]
@@ -108,10 +116,12 @@ def _compatible(type_a: str, type_b: str) -> bool:
 
 
 def entity_text(name: str, kind: str, description: str) -> str:
+    """Text embedded for an entity in pass 3 and in Neo4j's vector index."""
     return f"{name} ({kind}): {description}".strip()
 
 
 def entity_id(document_id: uuid.UUID, key: str) -> uuid.UUID:
+    """Deterministic entity id: the same name in the same document always gets the same id."""
     return uuid.uuid5(document_id, f"entity:{key}")
 
 
@@ -123,6 +133,8 @@ async def resolve(
     embedding_similarity: float = EMBEDDING_SIMILARITY,
 ) -> ResolvedGraph:
     # Pass 1: one group per normalised name.
+    """Merge every chunk's mentions into entities (three passes, see the module
+    docstring) and aggregate their relations."""
     groups: dict[str, list[RawEntity]] = defaultdict(list)
     for extraction in extractions:
         for raw in extraction.entities:

@@ -23,6 +23,8 @@ function Stat({ label, value }: { label: string; value: string | number }) {
   );
 }
 
+/** The numbers a finished stage reported (pages, chunk sizes, merges, communities...),
+ * laid out per stage. */
 export function StageSummary({ stage, summary }: { stage: Stage; summary: Summary }) {
   switch (stage) {
     case "PARSE": {

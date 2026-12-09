@@ -24,6 +24,8 @@ MAX_HEADING_WORDS = 20
 
 @dataclass(frozen=True, slots=True)
 class BBox:
+    """A rectangle on one page, in PDF points from the top-left corner."""
+
     page: int
     x0: float
     top: float
@@ -51,6 +53,8 @@ class BBox:
 
 @dataclass(slots=True)
 class Line:
+    """One line of text with its box and dominant font."""
+
     text: str
     bbox: BBox
     size: float
@@ -63,6 +67,8 @@ class Line:
 
 @dataclass(slots=True)
 class TextBlock:
+    """A paragraph or heading: consecutive lines that belong together."""
+
     text: str
     bbox: BBox
     size: float
@@ -81,6 +87,8 @@ class TextBlock:
 
 @dataclass(frozen=True, slots=True)
 class Page:
+    """Page size, used to scale highlight boxes in the PDF viewer."""
+
     number: int
     width: float
     height: float
@@ -88,6 +96,8 @@ class Page:
 
 @dataclass(slots=True)
 class ParsedDocument:
+    """The parse stage's result, handed in memory to the chunk stage."""
+
     pages: list[Page] = field(default_factory=list)
     blocks: list[TextBlock] = field(default_factory=list)
 

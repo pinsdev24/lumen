@@ -14,6 +14,7 @@ _SPACE = re.compile(r"\s+")
 
 
 def normalize(text: str) -> str:
+    """Collapse whitespace and case, so evidence phrases match across line breaks."""
     return _SPACE.sub(" ", text).strip().casefold()
 
 
@@ -41,10 +42,12 @@ def reciprocal_rank(ranks: Sequence[int | None]) -> float:
 
 
 def mean(values: Iterable[float | None]) -> float | None:
+    """Mean of the values present, or None."""
     present = [v for v in values if v is not None]
     return statistics.fmean(present) if present else None
 
 
 def median(values: Iterable[float | None]) -> float | None:
+    """Median of the values present, or None."""
     present = [v for v in values if v is not None]
     return statistics.median(present) if present else None

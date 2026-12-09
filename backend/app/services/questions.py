@@ -17,6 +17,8 @@ from app.db.models import (
 
 
 class InvalidQuestion(ValueError):
+    """A question the API refuses, with a message for the user."""
+
     pass
 
 
@@ -60,6 +62,8 @@ async def ask(
     mode: AnswerMode = AnswerMode.AUTO,
     reasoning: bool = False,
 ) -> Question:
+    """Store a question and queue the job that answers it. The browser then follows the
+    answer over the `questionEvents` subscription."""
     text = await _validate(session, settings, document_id, text, [mode])
     question = Question(
         document_id=document_id, text=text, strategy=strategy, mode=mode, reasoning=reasoning
