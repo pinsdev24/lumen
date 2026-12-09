@@ -13,7 +13,9 @@ x-backend: &backend
     NEO4J_URI: bolt://neo4j:7687
     NEO4J_USER: neo4j
     NEO4J_PASSWORD: ${NEO4J_PASSWORD:-lumen-dev-password}
-    OLLAMA_BASE_URL: http://ollama:11434
+    # The ollama service by default. `make up LUMEN_OLLAMA=host` points it at Ollama
+    # installed on the host instead (http://host.docker.internal:11434).
+    OLLAMA_BASE_URL: ${LUMEN_OLLAMA_URL:-http://ollama:11434}
     STORAGE_DIR: /data/uploads
     MODEL_CACHE_DIR: /data/models
     # Set by `make up-observability`; empty means tracing is off.
@@ -21,6 +23,9 @@ x-backend: &backend
   volumes:
     - uploads:/data/uploads
     - models:/data/models
+  # Docker Desktop resolves host.docker.internal by itself; this makes it work on Linux.
+  extra_hosts:
+    - host.docker.internal:host-gateway
 
 services:
   postgres:
