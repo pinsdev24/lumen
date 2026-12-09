@@ -184,7 +184,7 @@ class FakeApi:
             ]
             return {"document": {"questions": [{"id": i} for i in reversed(ids)]}}
         if name == "QuestionDetail":
-            return {"question": {**QUESTION, "id": variables["id"]}}
+            return {"question": {**QUESTION, "id": variables["id"], "createdAt": INDEXED_AT}}
         return {name: variables}
 
     async def subscribe(
@@ -263,6 +263,7 @@ async def test_recorder_reuses_an_indexed_document_without_uploading_it(tmp_path
     api = FakeApi(already_indexed=True)
     recorder = Recorder(api, load_operations(GQL_TS), tmp_path, poll_s=0, log=lambda _: None)
     document = await recorder.index(load_plan(plan_path).documents[0])
+    assert document is not None
     names = [name for name, _ in api.calls]
     assert "upload" not in names and "ReprocessDocument" not in names
     assert (document.run_id, document.indexed_at) == ("r1", INDEXED_MS)
@@ -281,7 +282,7 @@ async def test_recorder_waits_while_the_database_restarts(tmp_path: Path) -> Non
         api, load_operations(GQL_TS), tmp_path, poll_s=0, log=notes.append, retry_delays=(0,) * 3
     )
     document = await recorder.index(planned)
-    assert document.run_id == "r1"
+    assert document is not None and document.run_id == "r1"
     assert sum("unavailable" in note for note in notes) == 3
 
     # It gives up, with a hint, once the outage outlasts every retry.
@@ -362,11 +363,112 @@ async def test_recent_answers_are_reused_from_their_event_streams(tmp_path: Path
     )
     for planned in load_plan(plan_path).documents:
         document = await recorder.index(planned)
+        assert document is not None
         found = await recorder._history(document)
         assert await recorder._reuse_answer(document, "Fresh?", found)
         assert not await recorder._reuse_answer(document, "Stale?", found)
         assert await recorder._reuse_comparison(document, planned.compare[0], found)
     assert [e["t"] for e in recorder.question_events["a1"]] == [500, 900, 1500, 4000]
+    assert document is not None
     assert document.comparisons[0]["questionIds"] == ["c-VECTOR", "c-FUSED"]
     assert recorder.reused == 3
     assert api.asked == []
+
+
+def recorded_history() -> tuple[list[dict[str, Any]], FakeStreams]:
+    """One answer asked after the newest run, with its event stream; one asked before."""
+    auto = {"requested": "AUTO"}
+    history: list[dict[str, Any]] = [
+        {
+            "id": "a1",
+            "text": "Fresh?",
+            "mode": "VECTOR",
+            "route": auto,
+            "status": "ANSWERED",
+            "createdAt": asked_at(60),
+        },
+        {
+            "id": "a0",
+            "text": "Stale?",
+            "mode": "VECTOR",
+            "route": auto,
+            "status": "ANSWERED",
+            "createdAt": asked_at(-60),
+        },
+    ]
+    start = INDEXED_MS + 60_000
+    return history, FakeStreams({"a1": [start + d for d in (100, 200, 300, 400)]})
+
+
+async def test_reuse_only_builds_the_demo_without_asking_anything(tmp_path: Path) -> None:
+    # After a recording dies near the end, what it recorded is enough for a demo: build it
+    # with no model call, and say what is missing.
+    (tmp_path / "sample.pdf").write_bytes(b"%PDF")
+    plan_path = tmp_path / "demo.yaml"
+    plan_path.write_text(
+        "documents:\n  - file: sample.pdf\n    ask:\n      - Fresh?\n      - Stale?\n"
+        "    compare:\n      - question: Both?\n        modes: [VECTOR, FUSED]\n"
+        "  - file: missing.pdf\n    ask:\n      - Anything?\n"
+    )
+    history, streams = recorded_history()
+    api = FakeApi(already_indexed=True, history=history)
+    recorder = Recorder(
+        api,
+        load_operations(GQL_TS),
+        tmp_path,
+        poll_s=0,
+        log=lambda _: None,
+        streams=streams,
+        reuse_only=True,
+    )
+    snapshot = await recorder.run(load_plan(plan_path))
+
+    sent = {name for name, _ in api.calls}
+    assert not sent & {"upload", "ReprocessDocument", "AskQuestion", "CompareQuestion"}
+    [document] = snapshot["documents"]
+    assert [q["id"] for q in document["questions"]] == ["a1"]
+    assert document["comparisons"] == []
+    assert recorder.left_out == [
+        "sample.pdf: Stale?",
+        "sample.pdf: compare Both?",
+        "missing.pdf (not indexed by its newest run)",
+    ]
+
+    # With nothing indexed there is no demo to build.
+    recorder = Recorder(
+        FakeApi(), load_operations(GQL_TS), tmp_path, log=lambda _: None, reuse_only=True
+    )
+    with pytest.raises(RecordingError, match="nothing to show"):
+        await recorder.run(load_plan(plan_path))
+
+
+class DroppingApi(FakeApi):
+    """Loses the live connection the first time, as when the recording machine froze."""
+
+    def __init__(self) -> None:
+        super().__init__(already_indexed=True)
+        self.dropped = False
+
+    async def subscribe(
+        self, document: str, variables: dict[str, Any] | None = None
+    ) -> AsyncIterator[Any]:
+        if not self.dropped:
+            self.dropped = True
+            raise TimeoutError("keepalive ping timeout")
+        async for data in super().subscribe(document, variables):
+            yield data
+
+
+async def test_an_answer_whose_live_events_were_lost_is_timed_from_its_stream(
+    tmp_path: Path,
+) -> None:
+    api = DroppingApi()
+    streams = FakeStreams({"q1": [INDEXED_MS + d for d in (300, 600, 900, 1200)]})
+    notes: list[str] = []
+    recorder = Recorder(
+        api, load_operations(GQL_TS), tmp_path, poll_s=0, log=notes.append, streams=streams
+    )
+    await recorder._record_events("q1", started=0.0)
+    assert [e["t"] for e in recorder.question_events["q1"]] == [300, 600, 900, 1200]
+    assert recorder.question_events["q1"][-1]["event"]["kind"] == "ANSWERED"
+    assert any("lost the live events" in note for note in notes)

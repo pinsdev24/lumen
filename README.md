@@ -39,6 +39,8 @@ too; `make demo-snapshot DEMO_ARGS="--fresh saltmarsh-annual-report.pdf"` indexe
 again and asks its questions again. On an 8 GB machine, set `GRAPH_CONCURRENCY=1` in
 `.env` and `OLLAMA_NUM_PARALLEL=1` for Ollama. If Postgres restarts mid-recording, the
 recorder waits for it, and the run it cut short is marked failed rather than left running.
+If a recording stops before the end, `make demo-snapshot DEMO_ARGS="--reuse-only"` builds
+the demo from what was recorded, with no model call, and lists what it left out.
 How it works: [ADR 0013](docs/adr/0013-static-recorded-demo.md).
 
 ## Why two retrieval strategies

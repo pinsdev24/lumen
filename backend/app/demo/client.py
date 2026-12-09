@@ -61,7 +61,10 @@ class LumenClient:
     ) -> AsyncIterator[Any]:
         """Yield the data of every event until the server completes the subscription."""
         url = "ws" + self.api.removeprefix("http") + "/graphql"
-        async with connect(url, subprotocols=[Subprotocol("graphql-transport-ws")]) as ws:
+        # A busy laptop can stall for a minute: allow that before calling the link dead.
+        async with connect(
+            url, subprotocols=[Subprotocol("graphql-transport-ws")], ping_timeout=120
+        ) as ws:
             await ws.send(json.dumps({"type": "connection_init"}))
             op_id = str(uuid.uuid4())
             subscribed = False

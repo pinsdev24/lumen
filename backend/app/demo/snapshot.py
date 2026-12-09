@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import yaml
+from websockets.exceptions import ConnectionClosed
 
 from app.demo.client import ApiUnavailable, LumenClient
 from app.demo.operations import load_operations
@@ -185,6 +186,7 @@ class Recorder:
         clock: Callable[[], float] = time.monotonic,
         streams: Streams | None = None,
         retry_delays: tuple[float, ...] = READ_RETRY_DELAYS,
+        reuse_only: bool = False,
     ) -> None:
         self.api = api
         self.operations = operations
@@ -202,6 +204,10 @@ class Recorder:
         self.streams = streams
         self.reused = 0
         self.retry_delays = retry_delays
+        # Build the snapshot from what is already recorded: never index, never ask.
+        # Whatever is missing is left out of the demo (and listed in `left_out`).
+        self.reuse_only = reuse_only
+        self.left_out: list[str] = []
 
     def _op(self, name: str) -> str:
         try:
@@ -253,9 +259,32 @@ class Recorder:
         events = (data["run"] or {}).get("events") or []
         return _epoch_ms(events[-1]["at"]) if events else 0
 
-    async def index(self, planned: PlannedDocument) -> RecordedDocument:
+    async def _indexed_document(self, planned: PlannedDocument) -> RecordedDocument | None:
+        """The document as its newest run indexed it, if that run succeeded."""
+        document_id = await self._find(planned.file)
+        if document_id is None:
+            return None
+        overview = await self._overview(document_id)
+        newest = overview["runs"][0] if overview["runs"] else None  # newest first
+        if newest is None or newest["status"] != "SUCCEEDED" or not _indexed(overview):
+            return None
+        run_id = str(newest["id"])
+        return RecordedDocument(
+            document_id, overview["filename"], run_id, await self._finished_at(run_id)
+        )
+
+    async def index(self, planned: PlannedDocument) -> RecordedDocument | None:
         """The document, indexed by its newest run. An indexed document is reused as it
-        is: uploading it again would start a new run in the background."""
+        is: uploading it again would start a new run in the background. With reuse_only,
+        None when it is not indexed."""
+        if self.reuse_only:
+            document = await self._indexed_document(planned)
+            if document is None:
+                self.left_out.append(f"{planned.file} (not indexed by its newest run)")
+                self.log(f"{planned.file}: not indexed, left out")
+            else:
+                self.log(f"{planned.file}: already indexed, reusing it")
+            return document
         path = self.samples / planned.file
         if not path.is_file():
             raise RecordingError(f"{path} does not exist")
@@ -317,27 +346,59 @@ class Recorder:
 
     async def _record_events(self, question_id: str, started: float) -> None:
         events: list[dict[str, Any]] = []
-        async for data in self.api.subscribe(
-            self._op("QuestionEvents"), {"questionId": question_id}
-        ):
-            event = data["questionEvents"]
-            events.append({"t": round((self.clock() - started) * 1000), "event": event})
-            if event["kind"] in TERMINAL_EVENTS:
-                if event["kind"] == "FAILED":
-                    self.failed.append(f"{question_id}: {event.get('message')}")
-                break
+        try:
+            async for data in self.api.subscribe(
+                self._op("QuestionEvents"), {"questionId": question_id}
+            ):
+                event = data["questionEvents"]
+                events.append({"t": round((self.clock() - started) * 1000), "event": event})
+                if event["kind"] in TERMINAL_EVENTS:
+                    break
+        except (OSError, TimeoutError, ConnectionClosed) as exc:
+            # The machine froze long enough for the connection to drop. The answer goes
+            # on in the worker; its event stream says when each event arrived.
+            self.log(f"  lost the live events ({type(exc).__name__}), waiting for the answer")
+            events = await self._events_after_drop(question_id)
+        last = events[-1]["event"] if events else {}
+        if last.get("kind") == "FAILED":
+            self.failed.append(f"{question_id}: {last.get('message')}")
         self.question_events[question_id] = events
+
+    async def _events_after_drop(self, question_id: str) -> list[dict[str, Any]]:
+        while True:
+            data = await self._read("QuestionDetail", {"id": question_id})
+            question = data["question"]
+            if question["status"] in TERMINAL_EVENTS:
+                break
+            await asyncio.sleep(self.poll_s)
+        events = await self._from_stream(question_id, question["createdAt"])
+        if events is None:
+            raise RecordingError(
+                f"Question {question_id}: its live events were lost and its event stream "
+                "is gone. Run the recorder again: it asks only what is missing."
+            )
+        return events
 
     async def _replay_stream(
         self, document: RecordedDocument, question_id: str, created_at: str
     ) -> bool:
         """Record an answered question again from its event stream: the subscription
         replays every event at once, the stream's entry ids say when each arrived."""
-        if self.streams is None or _epoch_ms(created_at) < document.indexed_at:
+        if _epoch_ms(created_at) < document.indexed_at:
             return False
+        events = await self._from_stream(question_id, created_at)
+        if events is None or events[-1]["event"]["kind"] != "ANSWERED":
+            return False
+        self.question_events[question_id] = events
+        return True
+
+    async def _from_stream(self, question_id: str, created_at: str) -> list[dict[str, Any]] | None:
+        """A finished question's events, timed from its Redis stream entry ids."""
+        if self.streams is None:
+            return None
         times = await self.streams.event_times(question_id)
         if not times:
-            return False
+            return None
         events = []
         async for data in self.api.subscribe(
             self._op("QuestionEvents"), {"questionId": question_id}
@@ -345,14 +406,13 @@ class Recorder:
             events.append(data["questionEvents"])
             if events[-1]["kind"] in TERMINAL_EVENTS:
                 break
-        if len(events) != len(times) or events[-1]["kind"] != "ANSWERED":
-            return False
+        if not events or len(events) != len(times):
+            return None
         start = _epoch_ms(created_at)
-        self.question_events[question_id] = [
+        return [
             {"t": max(0, at - start), "event": event}
             for at, event in zip(times, events, strict=True)
         ]
-        return True
 
     async def _history(self, document: RecordedDocument) -> list[dict[str, Any]]:
         if self.streams is None:
@@ -522,14 +582,28 @@ class Recorder:
         documents: list[RecordedDocument] = []
         for planned in plan.documents:
             document = await self.index(planned)
+            if document is None:
+                continue
             history = await self._history(document)
             for text in planned.ask:
-                if not await self._reuse_answer(document, text, history):
+                if await self._reuse_answer(document, text, history):
+                    continue
+                if self.reuse_only:
+                    self.left_out.append(f"{planned.file}: {text}")
+                    self.log(f"  not recorded, left out: {text}")
+                else:
                     await self.ask(document, text)
             for comparison in planned.compare:
-                if not await self._reuse_comparison(document, comparison, history):
+                if await self._reuse_comparison(document, comparison, history):
+                    continue
+                if self.reuse_only:
+                    self.left_out.append(f"{planned.file}: compare {comparison.question}")
+                    self.log(f"  not recorded, left out: {comparison.question}")
+                else:
                     await self.compare(document, comparison)
             documents.append(document)
+        if not documents:
+            raise RecordingError("No document of the plan is indexed: nothing to show.")
         self.log("Reading what the UI shows for each document")
         await self._query("Documents", {})
         await self._query("ChatModel", {})
@@ -610,6 +684,7 @@ async def main_async(args: argparse.Namespace) -> int:
             fresh=frozenset(args.fresh or ()),
             timeout_s=args.timeout_minutes * 60,
             streams=streams,
+            reuse_only=args.reuse_only,
         )
         snapshot = await recorder.run(plan)
         text = json.dumps(snapshot, ensure_ascii=False)
@@ -637,6 +712,10 @@ async def main_async(args: argparse.Namespace) -> int:
         f"Wrote {path} ({size:.1f} MB, {answers} recorded answers, "
         f"{recorder.reused} reused from the last 24 hours)"
     )
+    if recorder.left_out:
+        print("Not recorded, so left out of the demo:", file=sys.stderr)
+        for line in recorder.left_out:
+            print(f"  {line}", file=sys.stderr)
     for line in stage_failures(snapshot):
         print(f"Warning, indexing: {line}", file=sys.stderr)
     if recorder.failed:
@@ -673,11 +752,20 @@ def main(argv: list[str] | None = None) -> int:
         help="ask every question again, even if it was answered in the last 24 hours",
     )
     parser.add_argument(
+        "--reuse-only",
+        action="store_true",
+        help="build the demo from what is already recorded, with no model call: never "
+        "index or ask; documents and questions not recorded are left out",
+    )
+    parser.add_argument(
         "--redis",
         default=os.environ.get("REDIS_URL", "redis://localhost:6379/0"),
         help="where the event streams of recent answers are",
     )
-    return asyncio.run(main_async(parser.parse_args(argv)))
+    args = parser.parse_args(argv)
+    if args.reuse_only and (args.fresh or args.ask_again):
+        parser.error("--reuse-only asks nothing: it cannot go with --fresh or --ask-again")
+    return asyncio.run(main_async(args))
 
 
 if __name__ == "__main__":
