@@ -1,0 +1,65 @@
+# Held-out router check for samples/saltmarsh-annual-report.pdf: questions and the type
+# each should be routed as, with no evidence or key points. These were written after the
+# router was tuned on saltmarsh.yaml and were not used to tune it, so they show whether
+# the router's rules and prompt generalise beyond the questions that shaped them.
+#
+#   make eval-router EVAL_SET=evals/sets/saltmarsh-heldout.yaml
+#
+# Only --router-only runs accept this set (there is nothing to score answers against).
+
+document: ../../../samples/saltmarsh-annual-report.pdf  # relative to this file
+questions:
+  - id: h-f1
+    type: fact
+    question: Who chairs the board?
+  - id: h-f2
+    type: fact
+    question: How many staff does the cooperative employ?
+  - id: h-f3
+    type: fact
+    question: What was the cooperative's carbon footprint in 2025?
+  - id: h-f4
+    type: fact
+    question: How many households are on the social tariff?
+  - id: h-f5
+    type: fact
+    question: Which contractor worked on the Holloway pipes?
+  - id: h-f6
+    type: fact
+    question: How long did the works on Mill Street take?
+  - id: h-m1
+    type: multi_hop
+    question: Which funder supported both the Marsh Edge restoration and RiverSense?
+  - id: h-m2
+    type: multi_hop
+    question: How is Eastmere Technical College tied to the cooperative's recruitment problem?
+  - id: h-m3
+    type: multi_hop
+    question: What does Dr. Mateo Silva's laboratory do with Professor Adeyemi's team?
+  - id: h-m4
+    type: multi_hop
+    question: Why did Ingrid Solberg take the decision on the RiverSense grant?
+  - id: h-m5
+    type: multi_hop
+    question: What part did the desalination pilot play in handling the salt event?
+  - id: h-m6
+    type: multi_hop
+    question: Where is the solar array that powers the desalination plant, and who owns that building?
+  - id: h-t1
+    type: theme
+    question: What were the biggest problems the cooperative faced in 2025?
+  - id: h-t2
+    type: theme
+    question: Give an overview of the cooperative's environmental work.
+  - id: h-t3
+    type: theme
+    question: How is the cooperative preparing for future droughts?
+  - id: h-t4
+    type: theme
+    question: What lessons does the report draw from the year?
+  - id: h-t5
+    type: theme
+    question: What is the cooperative's plan for the next five years?
+  - id: h-t6
+    type: theme
+    question: How does the cooperative work with local schools and colleges?

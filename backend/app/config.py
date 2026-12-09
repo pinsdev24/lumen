@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     ollama_chat_model: str = "qwen3:4b"
     ollama_embed_model: str = "nomic-embed-text"
+    # Context window for chat requests. Ollama's own default depends on the machine
+    # (4k tokens below 24 GB of GPU memory, e.g. an M1 Air or a CPU container), and a
+    # request that overflows it is cut silently: graph and fused prompts plus their answer
+    # can pass 4k. 8k fits every prompt Lumen sends; raise it for larger answer_top_k.
+    ollama_num_ctx: int = Field(default=8192, ge=2048)
     # "fastembed" embeds on the CPU without Ollama (hosted demo, CI eval gate).
     embed_provider: Literal["ollama", "fastembed"] = "ollama"
     fastembed_embed_model: str = "nomic-ai/nomic-embed-text-v1.5-Q"

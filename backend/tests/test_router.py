@@ -107,3 +107,55 @@ async def test_an_explicit_mode_is_kept() -> None:
     assert decision.mode is AnswerMode.VECTOR
     assert decision.method == "user"
     assert decision.question_type is None
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        # Two parts joined by "and": each needs its own facts.
+        ("Which school runs the club, and what else does it do with us?", "multi_hop"),
+        # Theme wording beyond "main themes".
+        ("What does the report say about accessibility?", "theme"),
+        ("What were the biggest challenges this year?", "theme"),
+        ("How did the budget cut shape the year?", "theme"),
+        # No wording settles it: hedge to fused, not vector.
+        ("How is the organisation using data?", "mixed"),
+        ("Tell me about the merger.", "mixed"),
+    ],
+)
+def test_rules_recognise_two_part_and_broad_questions(question: str, expected: str) -> None:
+    kind, _ = classify_by_rules(signals_for(question, ENTITIES))
+    assert kind == expected
+
+
+@pytest.mark.parametrize(
+    ("question", "model_says", "expected_mode"),
+    [
+        # The rules contradict "fact": hedge to fused.
+        ("Which college built it, and what else does it do?", "fact", AnswerMode.FUSED),
+        ("What did Ana Ruiz agree with the river survey team?", "fact", AnswerMode.FUSED),
+        ("What does the report say about safety?", "fact", AnswerMode.FUSED),
+        ("What themes link Ana Ruiz and the Harbor Light Cooperative?", "theme", AnswerMode.FUSED),
+        # Nothing contradicts the model.
+        ("How much did phase two cost?", "fact", AnswerMode.VECTOR),
+        ("What are the main risks?", "theme", AnswerMode.GRAPH_GLOBAL),
+        ("How is the river survey funded?", "multi_hop", AnswerMode.GRAPH_LOCAL),
+    ],
+)
+async def test_a_contradicted_model_answer_is_hedged_to_fused(
+    question: str, model_says: str, expected_mode: AnswerMode
+) -> None:
+    chat = FakeChat("", json_reply=lambda s, u: {"type": model_says, "reason": "Model reason."})
+    decision = await route(
+        question,
+        requested=AnswerMode.AUTO,
+        graph_ready=True,
+        entity_names=ENTITIES,
+        chat=chat,
+    )
+    assert decision.mode is expected_mode
+    assert decision.method == "model"
+    assert decision.reason.startswith("Model reason.")
+    if expected_mode is AnswerMode.FUSED:
+        assert decision.question_type == "mixed"
+        assert "fused" in decision.reason

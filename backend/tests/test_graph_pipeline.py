@@ -308,13 +308,18 @@ def routed_to(kind: str) -> Any:
     return reply
 
 
+TWO_ENTITIES = "How does RAG help a language model?"
+
+
 @pytest.mark.parametrize(
-    ("kind", "mode"),
+    ("kind", "mode", "question", "entities", "stored_type"),
     [
-        ("theme", AnswerMode.GRAPH_GLOBAL),
-        ("multi_hop", AnswerMode.GRAPH_LOCAL),
-        ("mixed", AnswerMode.FUSED),
-        ("fact", AnswerMode.VECTOR),
+        ("theme", AnswerMode.GRAPH_GLOBAL, "What are the main ideas about RAG?", ["RAG"], "theme"),
+        ("multi_hop", AnswerMode.GRAPH_LOCAL, TWO_ENTITIES, ["RAG", "Language model"], None),
+        ("mixed", AnswerMode.FUSED, TWO_ENTITIES, ["RAG", "Language model"], None),
+        ("fact", AnswerMode.VECTOR, "When was RAG first described?", ["RAG"], None),
+        # The rules contradict the model (two named entities): hedged to fused.
+        ("fact", AnswerMode.FUSED, TWO_ENTITIES, ["RAG", "Language model"], "mixed"),
     ],
 )
 async def test_auto_questions_are_routed_and_the_route_is_kept(
@@ -324,6 +329,9 @@ async def test_auto_questions_are_routed_and_the_route_is_kept(
     tmp_path: Path,
     kind: str,
     mode: AnswerMode,
+    question: str,
+    entities: list[str],
+    stored_type: str | None,
 ) -> None:
     chat = FakeChat("RAG grounds the language model [1].", json_reply=routed_to(kind))
     document_id, ok = await run_with_graph(db, redis, neo4j, tmp_path, chat)
@@ -334,7 +342,7 @@ async def test_auto_questions_are_routed_and_the_route_is_kept(
             FakeQueue(),  # type: ignore[arg-type]
             Settings(environment="test"),
             document_id,
-            "How does RAG help a language model?",
+            question,
         )
     assert row.mode is AnswerMode.AUTO
     deps = AnswerDeps(
@@ -351,11 +359,11 @@ async def test_auto_questions_are_routed_and_the_route_is_kept(
     assert stored.retrieval["mode"] == mode.value
     assert stored.route["requested"] == "auto"
     assert stored.route["method"] == "model"
-    assert stored.route["question_type"] == kind
-    assert stored.route["signals"]["entities"] == ["RAG", "Language model"]
+    assert stored.route["question_type"] == (stored_type or kind)
+    assert stored.route["signals"]["entities"] == entities
     assert "route" in stored.timings
     _, user = next(p for p in chat.json_prompts if "Signals:" in p[1])
-    assert "graph entities named: RAG, Language model" in user
+    assert f"graph entities named: {', '.join(entities)}" in user
     await store.delete_document_graph(neo4j, document_id)
 
 

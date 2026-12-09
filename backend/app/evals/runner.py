@@ -7,6 +7,7 @@ needed for vector strategies, which is what the CI gate uses.
 """
 
 import hashlib
+import json
 import shutil
 import time
 import uuid
@@ -58,6 +59,17 @@ class EvalConfig:
     retrieval_only: bool = False
     rebuild: bool = False
     chunks: ChunkStrategy = ChunkStrategy.STRUCTURE
+    # Route each question (Auto) without retrieving or answering. With a baseline, Auto's
+    # scores are projected from the baseline answers of the mode it picks.
+    router_only: bool = False
+    # A previous run's JSON: its rows for strategies this run skips join the report, so
+    # an Auto-only re-run is still compared with every strategy.
+    baseline: Path | None = None
+    # Answer sampling during the run. The app's own temperature by default (qwen3 is not
+    # meant for greedy decoding), with a fixed seed so the same passages give the same
+    # answer, and so the same judge score, from run to run.
+    temperature: float | None = None
+    seed: int = 0
 
 
 @dataclass
@@ -83,6 +95,8 @@ class Row:
     input_tokens: int = 0
     output_tokens: int = 0
     error: str | None = None
+    route_type: str | None = None  # the router's question type (Auto only)
+    projected: bool = False  # scores copied from the baseline (router-only runs)
 
 
 @dataclass
@@ -92,6 +106,41 @@ class EvalRun:
 
     def as_dict(self) -> dict[str, Any]:
         return {"meta": self.meta, "rows": [asdict(r) for r in self.rows]}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "EvalRun":
+        known = set(Row.__dataclass_fields__)
+        rows = [Row(**{k: v for k, v in raw.items() if k in known}) for raw in data["rows"]]
+        return cls(meta=dict(data["meta"]), rows=rows)
+
+
+def load_run(path: Path) -> EvalRun:
+    return EvalRun.from_dict(json.loads(path.read_text(encoding="utf-8")))
+
+
+# Report order of the strategies.
+ORDER = [m.value for m in AnswerMode]
+
+
+def merge_baseline(run: EvalRun, baseline: EvalRun, source: Path) -> EvalRun:
+    """Add the baseline's rows for the strategies this run did not measure, on the
+    questions it asked, and say where they come from."""
+    ran = set(run.meta["strategies"])
+    asked = {r.question_id for r in run.rows}
+    extra = [r for r in baseline.rows if r.strategy not in ran and r.question_id in asked]
+    strategies = sorted(ran | {r.strategy for r in extra}, key=ORDER.index)
+    meta = dict(run.meta)
+    meta["strategies"] = strategies
+    if extra:
+        meta["baseline"] = {
+            "path": str(source),
+            "date": baseline.meta.get("date"),
+            "chat": baseline.meta.get("chat"),
+            # Runs before sampling was recorded used the app's default.
+            "sampling": baseline.meta.get("sampling", "temperature 0.2 (app default)"),
+            "strategies": sorted({r.strategy for r in extra}, key=ORDER.index),
+        }
+    return EvalRun(meta=meta, rows=run.rows + extra)
 
 
 def _sha256(path: Path) -> str:
@@ -179,6 +228,45 @@ async def _retrieve_only(
     return mode.value, route, retrieval, (time.perf_counter() - start) * 1000
 
 
+async def _decide(deps: AnswerDeps, document: Document, item: EvalQuestion) -> dict[str, Any]:
+    decision = await choose_route(
+        deps, Question(text=item.question, mode=AnswerMode.AUTO), document
+    )
+    return decision.as_dict()
+
+
+def _route_only(row: Row, route: dict[str, Any], baseline: dict[tuple[str, str], Row]) -> None:
+    """Record the router's decision and, when the baseline answered this question in the
+    chosen mode, project Auto's scores from that answer."""
+    row.mode = str(route["mode"])
+    row.route_method, row.route_reason = route.get("method"), route.get("reason")
+    row.route_type = route.get("question_type")
+    row.latency_ms = route.get("ms")
+    known = baseline.get((row.question_id, row.mode))
+    if known is None or known.error:
+        return
+    row.projected = True
+    row.recall, row.rr = dict(known.recall), known.rr
+    row.evidence_ranks, row.passages = list(known.evidence_ranks), known.passages
+    row.faithfulness, row.coverage = known.faithfulness, known.coverage
+    row.input_tokens, row.output_tokens = known.input_tokens, known.output_tokens
+    row.latency_ms = known.latency_ms
+
+
+def pin_sampling(chat: Any, temperature: float | None, seed: int) -> str:
+    """Fix the answer model's seed (and temperature, if given) for the run, where the
+    provider supports it, and describe what the answers were sampled with."""
+    if temperature is not None and hasattr(chat, "temperature"):
+        chat.temperature = temperature
+    if hasattr(chat, "seed"):
+        chat.seed = seed
+    current = getattr(chat, "temperature", None)
+    if current is None:
+        return "provider default"
+    seed_now = getattr(chat, "seed", None)
+    return f"temperature {current:g}" + (f", seed {seed_now}" if seed_now is not None else "")
+
+
 async def run_eval(
     ctx: dict[str, Any],
     deps: AnswerDeps,
@@ -187,7 +275,9 @@ async def run_eval(
     log: Callable[[str], None] = print,
 ) -> EvalRun:
     settings, sessions = ctx["settings"], ctx["sessions"]
-    needs_graph = any(s in GRAPH_MODES or s is AnswerMode.AUTO for s in config.strategies)
+    needs_graph = config.router_only or any(
+        s in GRAPH_MODES or s is AnswerMode.AUTO for s in config.strategies
+    )
     if not settings.graph_enabled:
         needs_graph = False
     document_id = await prepare_document(
@@ -202,12 +292,18 @@ async def run_eval(
             .where(Chunk.document_id == document_id, Chunk.strategy == config.chunks)
         )
         session.expunge(document)
-    judge = deps.chat if config.judge and not config.retrieval_only else None
+    judge = (
+        deps.chat if config.judge and not config.retrieval_only and not config.router_only else None
+    )
+    sampling = pin_sampling(deps.chat, config.temperature, config.seed)
+    baseline = load_run(config.baseline) if config.baseline else None
+    baseline_rows = {(r.question_id, r.strategy): r for r in baseline.rows} if baseline else {}
 
     rows: list[Row] = []
-    total = len(eval_set.questions) * len(config.strategies)
+    strategies = [AnswerMode.AUTO] if config.router_only else config.strategies
+    total = len(eval_set.questions) * len(strategies)
     for item in eval_set.questions:
-        for strategy in config.strategies:
+        for strategy in strategies:
             label = f"[{len(rows) + 1}/{total}] {item.id} {strategy.value}"
             row = Row(
                 question_id=item.id,
@@ -223,6 +319,11 @@ async def run_eval(
                 passages=0,
             )
             try:
+                if config.router_only:
+                    _route_only(row, await _decide(deps, document, item), baseline_rows)
+                    rows.append(row)
+                    log(f"{label}: {row.route_type} -> {row.mode}")
+                    continue
                 if config.retrieval_only:
                     mode, route, retrieval, latency = await _retrieve_only(
                         deps, document, item, strategy, config.chunks
@@ -255,6 +356,7 @@ async def run_eval(
                     row.output_tokens = (stored.usage or {}).get("output_tokens", 0)
                 if route:
                     row.route_method, row.route_reason = route.get("method"), route.get("reason")
+                    row.route_type = route.get("question_type")
                 passages = _passage_texts(retrieval)
                 ranks = evidence_ranks(passages, item.evidence)
                 row.passages, row.evidence_ranks = len(passages), ranks
@@ -283,15 +385,26 @@ async def run_eval(
         "document_id": str(document_id),
         "chunks": config.chunks.value,
         "chunk_count": chunk_count,
-        "strategies": [s.value for s in config.strategies],
+        "strategies": [s.value for s in strategies],
         "ks": list(config.ks),
         "top_k": deps.top_k,
         "retrieval_only": config.retrieval_only,
-        "chat": None if config.retrieval_only else f"{chat.model} ({chat.provider})",
+        "router_only": config.router_only,
+        "chat": (
+            None
+            if config.retrieval_only or config.router_only
+            else f"{chat.model} ({chat.provider})"
+        ),
+        "router_model": f"{chat.model} ({chat.provider})",
+        "sampling": sampling,
+        "num_ctx": getattr(chat, "num_ctx", None),
         "judge": f"{judge.model} ({judge.provider})" if judge else None,
         "embedder": getattr(deps.embedder, "model", type(deps.embedder).__name__),
         "reranker": deps.reranker_name if deps.reranker else None,
         "router": deps.router_method,
         "date": datetime.now(UTC).isoformat(timespec="seconds"),
     }
-    return EvalRun(meta=meta, rows=rows)
+    run = EvalRun(meta=meta, rows=rows)
+    if baseline is not None and config.baseline is not None:
+        run = merge_baseline(run, baseline, config.baseline)
+    return run

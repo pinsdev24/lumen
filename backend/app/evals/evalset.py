@@ -30,7 +30,9 @@ class InvalidEvalSet(ValueError):
     pass
 
 
-def load_eval_set(path: Path) -> EvalSet:
+def load_eval_set(path: Path, *, require_evidence: bool = True) -> EvalSet:
+    """Load and check a set. A router-only set (questions and types, no answers to
+    score) passes require_evidence=False."""
     data: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if "document" not in data or not data.get("questions"):
         raise InvalidEvalSet(f"{path}: needs a document and at least one question")
@@ -44,7 +46,7 @@ def load_eval_set(path: Path) -> EvalSet:
         if kind not in TYPES:
             raise InvalidEvalSet(f"{path}: question {qid} has unknown type {kind!r}")
         evidence = tuple(str(e) for e in raw.get("evidence") or [])
-        if not evidence:
+        if not evidence and require_evidence:
             raise InvalidEvalSet(f"{path}: question {qid} needs evidence")
         seen.add(qid)
         questions.append(

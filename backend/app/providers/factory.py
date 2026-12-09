@@ -43,7 +43,9 @@ def build_chat_model(settings: Settings) -> ChatModel:
         )
     from app.providers.ollama import OllamaChat
 
-    return OllamaChat(settings.ollama_base_url, settings.ollama_chat_model)
+    return OllamaChat(
+        settings.ollama_base_url, settings.ollama_chat_model, num_ctx=settings.ollama_num_ctx
+    )
 
 
 def build_reranker(settings: Settings) -> Reranker | None:

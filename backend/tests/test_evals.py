@@ -170,3 +170,169 @@ async def test_a_retrieval_only_run_ingests_once_and_scores_vector_search(
     assert all(r.passages > 0 for r in run.rows)
     assert all(0.0 <= r.recall["6"] <= 1.0 for r in run.rows)
     assert chat.prompts == [] and chat.json_prompts == []  # retrieval only: no model calls
+
+
+def _meta(strategies: list[str], **extra: Any) -> dict[str, Any]:
+    return {
+        "eval_set": "t",
+        "document": "t.pdf",
+        "chunk_count": 9,
+        "chunks": "structure",
+        "top_k": 6,
+        "chat": "m (ollama)",
+        "embedder": "e",
+        "reranker": None,
+        "router": "model",
+        "judge": "m (ollama)",
+        "date": "2026-12-09",
+        "strategies": strategies,
+        "ks": [3],
+        "retrieval_only": False,
+        **extra,
+    }
+
+
+def _graded(qid: str, kind: str, strategy: str, mode: str, coverage: float) -> Row:
+    row = _row(qid, kind, strategy, mode, coverage, coverage)
+    row.coverage, row.faithfulness = coverage, 1.0
+    if strategy == "auto":
+        row.route_type = "mixed" if mode == "fused" else kind
+    return row
+
+
+def test_an_auto_only_run_is_compared_with_the_baseline(tmp_path: Path) -> None:
+    from app.evals.runner import load_run, merge_baseline
+
+    baseline = EvalRun(
+        meta=_meta(["auto", "vector", "fused"], date="2026-12-01"),
+        rows=[
+            _graded("m1", "multi_hop", "auto", "vector", 0.0),
+            _graded("m1", "multi_hop", "vector", "vector", 0.0),
+            _graded("m1", "multi_hop", "fused", "fused", 1.0),
+            _graded("x9", "theme", "vector", "vector", 1.0),  # not asked in the new run
+        ],
+    )
+    path = tmp_path / "t.json"
+    import json
+
+    path.write_text(json.dumps(baseline.as_dict()))
+    new = EvalRun(meta=_meta(["auto"]), rows=[_graded("m1", "multi_hop", "auto", "fused", 1.0)])
+    merged = merge_baseline(new, load_run(path), path)
+
+    assert merged.meta["strategies"] == ["auto", "vector", "fused"]
+    assert [(r.strategy, r.coverage) for r in merged.rows] == [
+        ("auto", 1.0),
+        ("vector", 0.0),
+        ("fused", 1.0),
+    ]
+    report = to_markdown(merged)
+    assert f"Vector, Fused: from the earlier run in `{path}` (2026-12-01" in report
+    assert "Key-point coverage: Auto 100%, best single strategy 100%" in report
+    assert "hedged 100% as mixed (fused), and sent 0 multi-hop or theme" in report
+
+
+def test_partial_runs_never_overwrite_the_full_run() -> None:
+    from app.evals.run import output_suffix
+
+    auto = [AnswerMode.AUTO]
+    every = list(AnswerMode)
+    assert output_suffix(EvalConfig(strategies=every)) == ""
+    assert output_suffix(EvalConfig(strategies=auto)) == "-auto"
+    vector = EvalConfig(strategies=[AnswerMode.VECTOR], retrieval_only=True)
+    assert output_suffix(vector) == "-vector-retrieval"
+    assert output_suffix(EvalConfig(strategies=every, router_only=True)) == "-router"
+
+
+def test_router_only_projects_scores_from_the_baseline() -> None:
+    from app.evals.runner import _route_only
+
+    known = _graded("t1", "theme", "fused", "fused", 0.75)
+    known.latency_ms = 80_000.0
+    row = _row("t1", "theme", "auto", "auto", 0.0, 0.0)
+    route = {"mode": "fused", "method": "model", "reason": "r", "question_type": "mixed"}
+    _route_only(row, route, {("t1", "fused"): known})
+    assert (row.mode, row.route_type, row.coverage, row.projected) == ("fused", "mixed", 0.75, True)
+    assert row.latency_ms == 80_000.0
+
+    unseen = _row("h1", "fact", "auto", "auto", 0.0, 0.0)
+    _route_only(unseen, {"mode": "vector", "question_type": "fact", "ms": 900.0}, {})
+    assert not unseen.projected and unseen.coverage is None
+    report = to_markdown(
+        EvalRun(
+            meta=_meta(["auto"], router_only=True, chat=None, judge=None, router_model="m"),
+            rows=[unseen],
+        )
+    )
+    assert "Only the routing is scored." in report
+    assert "## MRR" not in report and "## Cost" not in report
+    assert "classified 100% as their labelled type" in report
+
+
+def test_the_held_out_router_set_loads_without_evidence() -> None:
+    held_out = load_eval_set(SETS / "saltmarsh-heldout.yaml", require_evidence=False)
+    assert {q.type for q in held_out.questions} == {"fact", "multi_hop", "theme"}
+    tuned = {q.question for q in load_eval_set(SETS / "saltmarsh.yaml").questions}
+    assert not tuned & {q.question for q in held_out.questions}
+    with pytest.raises(InvalidEvalSet, match="needs evidence"):
+        load_eval_set(SETS / "saltmarsh-heldout.yaml")
+
+
+def test_runs_pin_answer_sampling_and_say_so() -> None:
+    from app.evals.runner import pin_sampling
+    from app.providers.ollama import OllamaChat
+
+    chat = OllamaChat("http://x", "m", num_ctx=8192)
+    assert pin_sampling(chat, None, 0) == "temperature 0.2, seed 0"
+    assert pin_sampling(chat, 0.0, 7) == "temperature 0, seed 7"
+    assert (chat.temperature, chat.seed) == (0.0, 7)
+    assert chat._options(chat.temperature, 10) == {
+        "temperature": 0.0,
+        "num_predict": 10,
+        "seed": 7,
+        "num_ctx": 8192,
+    }
+    assert pin_sampling(object(), 0.0, 0) == "provider default"
+
+
+def test_the_report_shows_repeatability_and_a_sampling_mismatch(tmp_path: Path) -> None:
+    from app.evals.runner import merge_baseline
+
+    rows = [
+        _graded("m1", "multi_hop", "auto", "graph_local", 0.0),
+        _graded("m1", "multi_hop", "graph_local", "graph_local", 1.0),
+        _graded("f1", "fact", "auto", "vector", 1.0),
+        _graded("f1", "fact", "vector", "vector", 1.0),
+    ]
+    for row in rows:
+        row.answer = "same" if row.question_id == "f1" else f"answer {row.strategy}"
+    one_run = EvalRun(meta=_meta(["auto", "vector", "graph_local"], sampling="t0"), rows=rows)
+    report = to_markdown(one_run)
+    assert "Repeatability: on 1 of 2 questions Auto's answer was word for word the answer" in report
+    assert (
+        "coverage matched on 1. Scored with those strategies' answers instead, Auto's "
+        "routes reach 100%." in report
+    )
+
+    baseline = EvalRun(meta=_meta(["vector", "graph_local"]), rows=rows[1::2])
+    new = EvalRun(meta=_meta(["auto"], sampling="temperature 0, seed 0"), rows=rows[0::2])
+    merged = to_markdown(merge_baseline(new, baseline, tmp_path / "b.json"))
+    assert "temperature 0.2 (app default)), not re-run." in merged
+    assert "not directly comparable" in merged
+    assert "word for word the baseline run's answer" in merged
+
+
+def test_the_paired_difference_has_a_repeatable_interval() -> None:
+    from app.evals.report import metrics_for, paired_difference
+
+    rows = []
+    for i, (auto, fused) in enumerate([(1.0, 1.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)]):
+        rows += [
+            _graded(f"q{i}", "fact", "auto", "fused", auto),
+            _graded(f"q{i}", "fact", "fused", "fused", fused),
+        ]
+    run = EvalRun(meta=_meta(["auto", "fused"]), rows=rows)
+    coverage = next(m for m in metrics_for(run) if m.key == "coverage")
+    first = paired_difference(run, coverage, "auto", "fused")
+    assert first == paired_difference(run, coverage, "auto", "fused")
+    assert first is not None and first[0] == 0.0 and first[1] < 0 < first[2]
+    assert "Auto minus Fused: +0 points, 95% interval" in to_markdown(run)
