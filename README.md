@@ -122,27 +122,24 @@ flowchart LR
 ### Answering: route, retrieve, generate
 
 ```mermaid
-flowchart TD
+flowchart LR
     q(["Question"]) --> mode{"Mode"}
-    mode -- "Auto" --> router["<b>Router</b><br/>wording signals and graph entity names,<br/>then one small model call (rules as fallback)"]
-    router -- "fact" --> V
-    router -- "multi-hop" --> L
-    router -- "theme" --> G
-    router -- "mixed or unsure" --> F
-    mode -- "picked by the reader" --> S
+    mode -- "Auto" --> router["<b>Router</b><br/>wording + entity names,<br/>then a small model call"]
+    mode -- "picked by<br/>the reader" --> S
+    router --> S
 
-    subgraph S ["Retrieval strategy"]
-        direction LR
-        V["Vector"]
-        L["Graph: local"]
-        G["Graph: global"]
-        F["Fused"]
+    subgraph S ["Strategy"]
+        direction TB
+        V["Vector<br/><i>fact</i>"]
+        L["Graph: local<br/><i>multi-hop</i>"]
+        G["Graph: global<br/><i>theme</i>"]
+        F["Fused<br/><i>mixed or unsure</i>"]
     end
 
-    S --> passages["Numbered passages<br/>Postgres chunks, whatever the strategy"]
-    passages --> gen["<b>LLM</b><br/>streamed token by token"]
-    gen --> check["<b>Citation check</b><br/>each [n] must match a passage"]
-    check --> stored(["Answer, citations, scores,<br/>graph path and timings stored"])
+    S --> passages["Numbered<br/>passages"]
+    passages --> gen["<b>LLM</b><br/>streamed"]
+    gen --> check["<b>Citation<br/>check</b>"]
+    check --> stored(["Answer stored<br/>with scores and path"])
 
     classDef key stroke:#5b5bd6,stroke-width:2px
     class router,gen,check key
@@ -155,33 +152,30 @@ citations, PDF highlights, the inspector, compare mode and the evals work the sa
 for every strategy.
 
 ```mermaid
-flowchart TB
-    q["Question"]
+flowchart LR
+    q(["Question"])
 
-    subgraph V ["Vector: hybrid search"]
-        direction TB
-        v1["Dense: pgvector cosine<br/>+ keyword: Postgres full-text"] --> v2["RRF fusion, k = 60"]
-        v2 --> v3["Cross-encoder rerank"]
+    subgraph V ["Vector"]
+        direction LR
+        v1["Dense + keyword<br/>search"] --> v2["RRF fusion"] --> v3["Cross-encoder<br/>rerank"]
     end
 
-    subgraph L ["Graph: local search"]
-        direction TB
-        l1["Nearest entities<br/>(Neo4j vector index)"] --> l2["Strongest relations,<br/>neighbours, communities"]
-        l2 --> l3["Chunks that mention them"]
+    subgraph L ["Graph: local"]
+        direction LR
+        l1["Nearest<br/>entities"] --> l2["Relations and<br/>neighbours"] --> l3["Chunks that<br/>mention them"]
     end
 
-    subgraph G ["Graph: global search"]
-        direction TB
-        g1["Top-level community reports"] --> g2["Map: the model scores<br/>each report's points"]
-        g2 --> g3["Reduce: best points as notes,<br/>chunks behind the best communities"]
+    subgraph G ["Graph: global"]
+        direction LR
+        g1["Community<br/>reports"] --> g2["Map: score<br/>each point"] --> g3["Reduce: best points,<br/>their chunks"]
     end
 
     q --> v1
     q --> l1
     q --> g1
-    v3 --> F["Fused: both lists<br/>merged with RRF"]
+    v3 --> F["Fused<br/>RRF of both"]
     l3 --> F
-    v3 --> P["Numbered passages (Postgres chunks)<br/>same prompt, citations and highlights"]
+    v3 --> P["<b>Numbered passages</b><br/>Postgres chunks"]
     l3 --> P
     g3 --> P
     F --> P
