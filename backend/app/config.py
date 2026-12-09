@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     # request that overflows it is cut silently: graph and fused prompts plus their answer
     # can pass 4k. 8k fits every prompt Lumen sends; raise it for larger answer_top_k.
     ollama_num_ctx: int = Field(default=8192, ge=2048)
+    # How long to wait for one Ollama reply. Ollama often answers one request at a time,
+    # so with graph_concurrency requests in flight on a laptop a reply can wait minutes
+    # in its queue before it starts: that is not a failure. (At 300 s, 3 of 14 graph
+    # chunks timed out on an M1 MacBook Air while questions were being answered.)
+    ollama_timeout_seconds: float = Field(default=900.0, ge=10)
     # "fastembed" embeds on the CPU without Ollama (hosted demo, CI eval gate).
     embed_provider: Literal["ollama", "fastembed"] = "ollama"
     fastembed_embed_model: str = "nomic-ai/nomic-embed-text-v1.5-Q"

@@ -21,6 +21,7 @@ def build_embedder(settings: Settings) -> Embedder:
         settings.ollama_embed_model,
         settings.embedding_dimensions,
         batch_size=settings.embed_batch_size,
+        timeout=settings.ollama_timeout_seconds,
     )
 
 
@@ -44,7 +45,10 @@ def build_chat_model(settings: Settings) -> ChatModel:
     from app.providers.ollama import OllamaChat
 
     return OllamaChat(
-        settings.ollama_base_url, settings.ollama_chat_model, num_ctx=settings.ollama_num_ctx
+        settings.ollama_base_url,
+        settings.ollama_chat_model,
+        num_ctx=settings.ollama_num_ctx,
+        timeout=settings.ollama_timeout_seconds,
     )
 
 

@@ -52,6 +52,15 @@ async def test_explains_an_unreachable_server() -> None:
         await embedder(httpx.MockTransport(refuse)).embed(["a"])
 
 
+def test_the_timeout_setting_reaches_both_ollama_clients() -> None:
+    from app.config import Settings
+    from app.providers.factory import build_chat_model, build_embedder
+
+    settings = Settings(ollama_timeout_seconds=42)
+    for provider in (build_chat_model(settings), build_embedder(settings)):
+        assert provider._client.timeout.read == 42  # type: ignore[union-attr]
+
+
 async def test_says_a_busy_server_timed_out_rather_than_unreachable() -> None:
     def slow(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("timed out")
