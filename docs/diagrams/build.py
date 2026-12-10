@@ -297,7 +297,7 @@ def ingestion(theme: str) -> str:
 
     lane_label(s, xs[0], y1 - 22, "Vector index · Postgres + pgvector", "pg")
     vector = [
-        ("01", "Parse", ["pdfplumber: blocks, headings,", "page boxes for highlights"]),
+        ("01", "Parse", ["Docling: headings, tables,", "page boxes for highlights"]),
         ("02", "Chunk", ["fixed windows and", "structure-aware sections"]),
         ("03", "Embed", ["a vector per chunk, with", "its heading path as context"]),
         ("04", "Index", ["HNSW for vectors,", "GIN for full-text"]),

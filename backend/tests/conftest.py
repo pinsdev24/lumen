@@ -1,3 +1,4 @@
+import os
 from collections.abc import AsyncIterator, Iterator
 
 import fakeredis
@@ -9,6 +10,10 @@ from redis.asyncio import Redis
 from app.api.graphql.context import AppResources
 from app.config import Settings
 from app.main import create_app
+
+# Pipeline tests parse with the light parser: no models to load. Docling is tested on
+# its own in test_parsing.py (tests marked "docling" load its models).
+os.environ.setdefault("PDF_PARSER", "pdfplumber")
 
 
 @pytest.fixture

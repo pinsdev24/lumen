@@ -21,6 +21,7 @@ from app.db.models import StageEvent
 from app.db.retry import retry_db
 from app.observability import record_failure, set_attributes, tracer
 from app.pipeline.events import PIPELINE_ORDER, EventKind, PipelineEvent, Stage
+from app.pipeline.parsing import ParserName
 from app.pipeline.publisher import publish
 from app.providers.base import ChatModel, Embedder
 
@@ -35,6 +36,7 @@ class PipelineDeps:
     pdf_path: Path
     embed_batch_size: int = 32
     filename: str = ""
+    pdf_parser: ParserName = "docling"
     # Graph stages run only with a chat model and a Neo4j driver.
     chat: ChatModel | None = None
     graph: AsyncDriver | None = None

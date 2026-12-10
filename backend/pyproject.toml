@@ -9,6 +9,7 @@ dependencies = [
     "arq>=0.28.0",
     "asyncpg>=0.32.0",
     "fastapi>=0.165.2",
+    "docling-slim[format-pdf,convert-core,models-local]>=2.158.0",
     "fastembed>=0.9.1",
     "httpx>=0.29.0",
     "neo4j>=6.4.1",
@@ -24,6 +25,9 @@ dependencies = [
     "redis>=5.3.1",
     "sqlalchemy[asyncio]>=2.1.10",
     "strawberry-graphql[fastapi]>=0.345.3",
+    # Listed only so [tool.uv.sources] can pick the CPU build on Linux (see below).
+    "torch>=2.2.2",
+    "torchvision>=0.17",
     "uvicorn[standard]>=0.56.0",
     "websockets>=17.0",
 ]
@@ -38,6 +42,18 @@ dev = [
     "ruff>=0.17.6",
     "types-pyyaml>=6.0.12.20261206",
 ]
+
+# Docling's layout and table models run on PyTorch. On Linux (Docker, CI) take the
+# CPU-only wheels: the default ones bundle CUDA and weigh several GB. macOS keeps the
+# PyPI wheels, which use the Apple GPU (MPS).
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.ruff]
 line-length = 100
@@ -58,7 +74,15 @@ disable_error_code = ["untyped-decorator"]
 module = ["arq.*", "pgvector.*", "asyncpg.*", "pdfplumber.*", "fpdf.*", "networkx.*"]
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+# docling_core re-exports its types from package __init__ files without __all__.
+module = ["docling_core.*"]
+implicit_reexport = true
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+markers = [
+    "docling: runs Docling's models (downloaded from Hugging Face on first use)",
+]

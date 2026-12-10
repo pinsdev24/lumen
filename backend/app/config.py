@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     openai_base_url: str | None = None
     openai_chat_model: str | None = None
 
+    # PDF parsing. "docling" (default) uses layout and table models (OCR off, so PDFs need a
+    # text layer); "pdfplumber" is the light parser with no models. Docling downloads its
+    # models from Hugging Face on first use (into HF_HOME).
+    pdf_parser: Literal["docling", "pdfplumber"] = "docling"
+
     # Retrieval and answers. An empty RERANKER_MODEL turns reranking off.
     reranker_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
     model_cache_dir: str = "./data/models"
