@@ -22,7 +22,11 @@ and highlights did not change.
   message, as before.
 - Titles and section headers become headings. Docling marks most section headers
   level 1, so a section number ("2.3 Results") gives the depth when there is one, and a
-  document title sits above every section.
+  document title sits above every section. Docling sometimes reads a numbered heading
+  ("3. Results") as a one-item list or as plain text; a short numbered line that does not
+  end like a sentence, and is not part of a longer list, is taken as a heading. (On the
+  sample report, 3 of 14 section headings were lost without this, and the CI eval gate's
+  MRR fell from 0.87 to 0.75.)
 - Page headers and footers (Docling's furniture layer) are dropped.
 - A table becomes one `table` block of Markdown, caption included.
 - A picture becomes a `Figure` (box and caption) and its caption a body block. Figures

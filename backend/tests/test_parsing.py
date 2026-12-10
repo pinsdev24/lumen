@@ -198,3 +198,34 @@ def test_docling_paragraph_over_two_pages_is_split_on_its_spans() -> None:
         (1, "Starts on one page a"),
         (2, "nd ends on the next."),
     ]
+
+
+def test_docling_numbered_headings_read_as_list_items_or_text_are_headings() -> None:
+    doc, pages = _doc()
+    doc.add_title("Annual report", prov=_prov(1, 72, 800, 400, 780, 13))
+    lone = doc.add_list_group()
+    doc.add_list_item(
+        "About us", enumerated=True, marker="1.", parent=lone, prov=_prov(1, 72, 760, 300, 745, 8)
+    )
+    doc.add_text(DocItemLabel.TEXT, "We supply water.", prov=_prov(1, 72, 740, 300, 725, 16))
+    doc.add_text(DocItemLabel.TEXT, "2. The year in brief", prov=_prov(1, 72, 700, 300, 685, 20))
+    doc.add_text(DocItemLabel.TEXT, "3 wells were drilled.", prov=_prov(1, 72, 680, 300, 665, 21))
+    steps = doc.add_list_group()
+    for n, step in enumerate(["Open the valve", "Read the gauge"], start=1):
+        doc.add_list_item(
+            step,
+            enumerated=True,
+            marker=f"{n}.",
+            parent=steps,
+            prov=_prov(1, 72, 600 - n * 20, 300, 590 - n * 20, len(step)),
+        )
+
+    parsed = _parse(doc, pages)
+
+    assert [(h.text, h.level) for h in parsed.headings] == [
+        ("Annual report", 1),
+        ("1. About us", 2),
+        ("2. The year in brief", 2),
+    ]
+    body = [b.text for b in parsed.blocks if b.kind == "body"]
+    assert body == ["We supply water.", "3 wells were drilled.", "Open the valve", "Read the gauge"]

@@ -26,7 +26,10 @@ from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling_core.types.doc import (
+    DocItemLabel,
     DoclingDocument,
+    GroupItem,
+    ListItem,
     PictureItem,
     ProvenanceItem,
     SectionHeaderItem,
@@ -44,6 +47,7 @@ TITLE_LEVEL = 0  # raw level of a document title, before levels are normalised
 # "2", "2.3" or "4.1.2." at the start of a heading gives its depth. One or two digits per
 # part, so a year such as "2026 results" is not read as a section number.
 SECTION_NUMBER = re.compile(r"^\s*(\d{1,2}(?:\.\d{1,2}){0,5})\.?\s+\S")
+MAX_NUMBERED_HEADING_WORDS = 12
 
 # Docling's pipeline is not documented as thread-safe; arq can run jobs concurrently.
 _lock = threading.Lock()
@@ -148,8 +152,37 @@ def collect(doc: DoclingDocument, pages: dict[int, Page], parsed: ParsedDocument
             add(item.text.strip(), item.prov[:1], "heading", TITLE_LEVEL)
         elif isinstance(item, SectionHeaderItem):
             add(item.text.strip(), item.prov[:1], "heading", int(item.level))
+        elif isinstance(item, TextItem) and (heading := numbered_heading(item, doc)) is not None:
+            add(heading, item.prov[:1], "heading", 1)
         elif isinstance(item, TextItem):  # paragraphs, list items, footnotes, code...
             add(item.text.strip(), item.prov, "body", None)
+
+
+def numbered_heading(item: TextItem, doc: DoclingDocument) -> str | None:
+    """The text of a numbered heading that Docling labelled as a list item or a paragraph,
+    or None.
+
+    Docling often reads "3. Results" as a one-item numbered list. A short line that starts
+    with a section number, does not end like a sentence, and is either plain text or the
+    only item of its list is taken as a heading; real numbered lists have several items."""
+    if isinstance(item, ListItem):
+        parent = item.parent.resolve(doc) if item.parent else None
+        if not isinstance(parent, GroupItem) or len(parent.children) != 1:
+            return None
+        marker = item.marker.strip()
+        text = f"{marker} {item.text.strip()}" if marker and marker[0].isdigit() else item.text
+    elif item.label == DocItemLabel.TEXT:
+        text = item.text
+    else:
+        return None
+    text = text.strip()
+    if (
+        not SECTION_NUMBER.match(text)
+        or len(text.split()) > MAX_NUMBERED_HEADING_WORDS
+        or text[-1] in ".:;,!?"
+    ):
+        return None
+    return text
 
 
 def _pieces(text: str, provs: list[ProvenanceItem]) -> list[tuple[str, ProvenanceItem]]:
