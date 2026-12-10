@@ -24,7 +24,7 @@ still being built.
 
 | Stage | What it does | Output shown live |
 | --- | --- | --- |
-| Parse | pdfplumber words → lines → blocks, headings by font size ([ADR 0006](adr/0006-pdf-parsing.md)) | pages, blocks, outline |
+| Parse | Docling layout and table models, OCR off: headings, tables as Markdown, figures, no page headers or footers; pdfplumber with `PDF_PARSER=pdfplumber` ([ADR 0014](adr/0014-docling-parsing.md)) | pages, blocks, tables, figures, outline |
 | Chunk | Fixed-size windows with overlap, and structure-aware chunks per section with their heading path | counts and token sizes per strategy |
 | Embed | Embeds `heading path + text` per chunk, in batches | vectors, model, dimensions |
 | Index | Refreshes planner statistics for the HNSW and GIN indexes | searchable chunks |

@@ -29,7 +29,7 @@ async def test_a_failed_load_fails_fast_until_the_retry_window(
 
 async def test_scores_come_from_the_loaded_model(monkeypatch: pytest.MonkeyPatch) -> None:
     class Model:
-        def rerank(self, query: str, passages: list[str]) -> list[float]:
+        def rerank(self, query: str, passages: list[str], batch_size: int = 64) -> list[float]:
             return [float(len(p)) for p in passages]
 
     reranker = FastEmbedReranker("fake")

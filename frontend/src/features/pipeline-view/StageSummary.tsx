@@ -35,6 +35,9 @@ export function StageSummary({ stage, summary }: { stage: Stage; summary: Summar
             <Stat label="pages" value={Number(summary.pages)} />
             <Stat label="text blocks" value={Number(summary.blocks)} />
             <Stat label="headings" value={Number(summary.headings)} />
+            {/* Runs recorded before Docling (and the static demo's replays) lack these. */}
+            {summary.tables !== undefined && <Stat label="tables" value={Number(summary.tables)} />}
+            {typeof summary.parser === "string" && <Stat label="parser" value={summary.parser} />}
           </div>
           {outline.length > 0 && (
             <ul className="space-y-1 text-[13px]">

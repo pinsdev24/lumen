@@ -1,6 +1,6 @@
 # 0006. Parse PDFs with pdfplumber; keep Docling as a later option
 
-- Status: accepted
+- Status: superseded by [0014](0014-docling-parsing.md) (default parser only)
 - Date: 2026-12-08
 
 ## Context

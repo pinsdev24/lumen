@@ -1,54 +1,23 @@
-"""PDF parsing: text blocks with page coordinates and heading detection.
+"""The light parser: pdfplumber (MIT), no models.
 
-Built on pdfplumber (MIT). Words carry font size and font name, which is enough to
-rebuild lines, group them into blocks, and tell headings from body text. Every block
-keeps its bounding box, so a chunk built from it can be highlighted on the page later.
-Coordinates are PDF points with the origin at the top-left of the page.
+Words carry font size and font name, which is enough to rebuild lines, group them into
+blocks, and tell headings from body text. Every block keeps its bounding box.
 """
 
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
-from typing import Any, Literal
+from typing import Any
 
 import pdfplumber
 
-BlockKind = Literal["heading", "body"]
+from app.pipeline.parsing.model import BBox, Page, ParsedDocument, TextBlock
 
 LINE_TOLERANCE = 3.0  # points: words whose tops differ by less sit on the same line
 HEADING_SIZE_RATIO = 1.15  # a line this much larger than body text is a heading
 MAX_HEADING_WORDS = 20
-
-
-@dataclass(frozen=True, slots=True)
-class BBox:
-    """A rectangle on one page, in PDF points from the top-left corner."""
-
-    page: int
-    x0: float
-    top: float
-    x1: float
-    bottom: float
-
-    def union(self, other: "BBox") -> "BBox":
-        return BBox(
-            self.page,
-            min(self.x0, other.x0),
-            min(self.top, other.top),
-            max(self.x1, other.x1),
-            max(self.bottom, other.bottom),
-        )
-
-    def as_dict(self) -> dict[str, float | int]:
-        return {
-            "page": self.page,
-            "x0": round(self.x0, 2),
-            "top": round(self.top, 2),
-            "x1": round(self.x1, 2),
-            "bottom": round(self.bottom, 2),
-        }
 
 
 @dataclass(slots=True)
@@ -63,47 +32,6 @@ class Line:
     @property
     def height(self) -> float:
         return self.bbox.bottom - self.bbox.top
-
-
-@dataclass(slots=True)
-class TextBlock:
-    """A paragraph or heading: consecutive lines that belong together."""
-
-    text: str
-    bbox: BBox
-    size: float
-    bold: bool
-    kind: BlockKind = "body"
-    level: int | None = None
-
-    @property
-    def page(self) -> int:
-        return self.bbox.page
-
-    @property
-    def word_count(self) -> int:
-        return len(self.text.split())
-
-
-@dataclass(frozen=True, slots=True)
-class Page:
-    """Page size, used to scale highlight boxes in the PDF viewer."""
-
-    number: int
-    width: float
-    height: float
-
-
-@dataclass(slots=True)
-class ParsedDocument:
-    """The parse stage's result, handed in memory to the chunk stage."""
-
-    pages: list[Page] = field(default_factory=list)
-    blocks: list[TextBlock] = field(default_factory=list)
-
-    @property
-    def headings(self) -> list[TextBlock]:
-        return [b for b in self.blocks if b.kind == "heading"]
 
 
 def _lines_from_words(words: list[dict[str, Any]], page: int) -> list[Line]:
@@ -184,9 +112,11 @@ def classify_headings(blocks: list[TextBlock]) -> None:
         block.level = sizes.index(block.size) + 1
 
 
-def parse_pdf(path: Path, on_page: Callable[[int, int], None] | None = None) -> ParsedDocument:
+def parse_with_pdfplumber(
+    path: Path, on_page: Callable[[int, int], None] | None = None
+) -> ParsedDocument:
     """Parse a PDF into pages and text blocks. `on_page(done, total)` reports progress."""
-    parsed = ParsedDocument()
+    parsed = ParsedDocument(parser="pdfplumber")
     with pdfplumber.open(path) as pdf:
         total = len(pdf.pages)
         for index, page in enumerate(pdf.pages, start=1):

@@ -50,10 +50,22 @@ async def startup(ctx: dict[str, Any]) -> None:
             logger.warning("Marked %d interrupted pipeline run(s) failed", len(stale))
     except Exception as exc:  # Postgres may still be starting; try again next start
         logger.warning("Could not clear interrupted runs: %s", exc)
+    if settings.pdf_parser == "docling":
+        # Load (on first start, download) Docling's models while the worker takes jobs.
+        ctx["docling_warm_up"] = asyncio.create_task(_warm_up_docling())
     ctx["reranker"] = build_reranker(settings)
     if isinstance(ctx["reranker"], FastEmbedReranker):
         # Download or load the model in the background while the worker takes jobs.
         ctx["reranker_warm_up"] = asyncio.create_task(ctx["reranker"].warm_up())
+
+
+async def _warm_up_docling() -> None:
+    from app.pipeline.parsing.docling_parser import warm_up
+
+    try:
+        await asyncio.to_thread(warm_up)
+    except Exception as exc:  # the parse stage will retry and report it
+        logger.warning("Docling warm-up failed: %s", exc)
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
@@ -95,6 +107,7 @@ async def run_pipeline(ctx: dict[str, Any], run_id: str) -> bool:
             pdf_path=Path(settings.storage_dir) / f"{sha}.pdf",
             embed_batch_size=settings.embed_batch_size,
             filename=filename,
+            pdf_parser=settings.pdf_parser,
             chat=ctx.get("chat"),
             graph=ctx.get("graph"),
             graph_enabled=settings.graph_enabled,

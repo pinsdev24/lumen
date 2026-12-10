@@ -28,6 +28,11 @@ class RerankerUnavailable(RuntimeError):
     pass
 
 
+# Passages scored per ONNX call. fastembed's default (64) scores all candidates at once,
+# which doubled the reranker's memory for no gain in speed.
+RERANK_BATCH = 8
+
+
 class FastEmbedReranker:
     """A cross-encoder run by fastembed on the CPU, loaded lazily and shared by every job."""
 
@@ -69,5 +74,7 @@ class FastEmbedReranker:
         if not passages:
             return []
         model = await self._ensure_loaded()
-        scores = await asyncio.to_thread(lambda: list(model.rerank(query, list(passages))))
+        scores = await asyncio.to_thread(
+            lambda: list(model.rerank(query, list(passages), batch_size=RERANK_BATCH))
+        )
         return [float(s) for s in scores]

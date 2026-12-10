@@ -15,6 +15,7 @@ from app.evals.metrics import evidence_ranks, recall_at_k, reciprocal_rank
 from app.evals.report import check, to_markdown
 from app.evals.runner import EvalConfig, EvalRun, Row, run_eval
 from app.generation.answer import AnswerDeps
+from app.pipeline.parsing import ParserName
 from tests.db import db  # noqa: F401  (fixture)
 from tests.fakes import FakeChat, FakeEmbedder
 from tests.pdfs import write_sample_pdf
@@ -42,13 +43,16 @@ def test_the_committed_eval_set_loads_and_every_type_is_covered() -> None:
     assert all(q.evidence and q.key_points for q in eval_set.questions)
 
 
-def test_evidence_phrases_are_quotes_from_the_sample_document() -> None:
+@pytest.mark.parametrize(
+    "parser", ["pdfplumber", pytest.param("docling", marks=pytest.mark.docling)]
+)
+def test_evidence_phrases_are_quotes_from_the_sample_document(parser: ParserName) -> None:
     from app.evals.metrics import normalize
     from app.pipeline.chunking import fixed_chunks, structure_chunks
     from app.pipeline.parsing import parse_pdf
 
     eval_set = load_eval_set(SETS / "saltmarsh.yaml")
-    parsed = parse_pdf(eval_set.document)
+    parsed = parse_pdf(eval_set.document, parser=parser)
     for chunks in (structure_chunks(parsed.blocks), fixed_chunks(parsed.blocks)):
         texts = [normalize(c.text) for c in chunks]
         for q in eval_set.questions:

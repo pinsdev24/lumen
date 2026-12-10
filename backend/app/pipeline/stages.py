@@ -1,6 +1,7 @@
 """The real pipeline stages. The graph stages live in graph_stages.py."""
 
 import asyncio
+from functools import partial
 from typing import Any
 
 from sqlalchemy import delete, func, select, text, update
@@ -16,8 +17,8 @@ from app.workers.pipeline import StageContext, StageHandler
 async def parse(ctx: StageContext) -> dict[str, Any]:
     """Parse the PDF into pages and text blocks, reporting progress page by page.
 
-    pdfplumber is synchronous, so it runs in a thread and hands progress back to the
-    event loop through a queue."""
+    Parsing is synchronous (Docling or pdfplumber), so it runs in a thread and hands
+    progress back to the event loop through a queue."""
     deps = ctx.require_deps()
     loop = asyncio.get_running_loop()
     pages: asyncio.Queue[tuple[int, int] | None] = asyncio.Queue()
@@ -33,7 +34,9 @@ async def parse(ctx: StageContext) -> dict[str, Any]:
 
     reporter = asyncio.create_task(report())
     try:
-        parsed = await asyncio.to_thread(parse_pdf, deps.pdf_path, on_page)
+        parsed = await asyncio.to_thread(
+            partial(parse_pdf, parser=deps.pdf_parser), deps.pdf_path, on_page
+        )
     finally:
         # Every page event is emitted before the stage can complete.
         loop.call_soon_threadsafe(pages.put_nowait, None)
@@ -48,9 +51,12 @@ async def parse(ctx: StageContext) -> dict[str, Any]:
     ctx.artifacts["parsed"] = parsed
     headings = parsed.headings
     return {
+        "parser": parsed.parser,
         "pages": len(parsed.pages),
         "blocks": len(parsed.blocks),
         "headings": len(headings),
+        "tables": len(parsed.tables),
+        "figures": len(parsed.figures),
         "outline": [{"text": h.text, "level": h.level, "page": h.page} for h in headings[:12]],
     }
 
@@ -60,7 +66,7 @@ async def chunk(ctx: StageContext) -> dict[str, Any]:
     deps = ctx.require_deps()
     parsed: ParsedDocument = ctx.artifacts["parsed"]
     if not parsed.blocks:
-        raise ValueError("No text found. Scanned PDFs need OCR, which is not supported yet.")
+        raise ValueError("No text found. Scanned PDFs need OCR, which is turned off for now.")
     drafts: list[ChunkDraft] = [
         *fixed_chunks(
             parsed.blocks,
