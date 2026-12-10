@@ -119,12 +119,22 @@ def test_docling_title_sits_above_sections_and_numbers_give_depth() -> None:
     ]
 
 
+def test_docling_unnumbered_first_heading_above_numbered_sections_is_the_title() -> None:
+    doc, pages = _doc()
+    doc.add_heading("Annual report 2025", level=1, prov=_prov(1, 72, 800, 400, 780, 18))
+    doc.add_heading("1. About us", level=1, prov=_prov(1, 72, 760, 300, 745, 11))
+    doc.add_heading("2. Results", level=1, prov=_prov(1, 72, 700, 300, 685, 10))
+
+    assert [h.level for h in _parse(doc, pages).headings] == [1, 2, 2]
+
+
 def test_docling_without_a_title_starts_sections_at_level_one() -> None:
     doc, pages = _doc()
-    doc.add_heading("Introduction", level=1, prov=_prov(1, 72, 760, 300, 745, 12))
+    doc.add_heading("1 Introduction", level=1, prov=_prov(1, 72, 760, 300, 745, 14))
     doc.add_heading("1.2 Scope", level=1, prov=_prov(1, 72, 700, 300, 685, 9))
+    doc.add_heading("Background", level=1, prov=_prov(1, 72, 640, 300, 625, 10))
 
-    assert [h.level for h in _parse(doc, pages).headings] == [1, 2]
+    assert [h.level for h in _parse(doc, pages).headings] == [1, 2, 1]
 
 
 def test_docling_page_headers_and_footers_are_dropped() -> None:

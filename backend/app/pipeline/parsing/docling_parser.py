@@ -213,8 +213,18 @@ def to_bbox(prov: ProvenanceItem, pages: dict[int, Page]) -> BBox | None:
 def assign_heading_levels(blocks: list[TextBlock]) -> None:
     """Give headings levels from 1. Docling marks most section headers level 1, so a
     section number ("2.3 Results" is level 2) wins when there is one, and when the
-    document has a title, the title is level 1 and every section sits below it."""
+    document has a title, the title is level 1 and every section sits below it.
+    Without a title label, an unnumbered first heading above numbered ones is the title."""
     headings = [b for b in blocks if b.kind == "heading"]
+    if (
+        headings
+        and not any(b.level == TITLE_LEVEL for b in headings)
+        and not SECTION_NUMBER.match(headings[0].text)
+        and any(SECTION_NUMBER.match(b.text) for b in headings[1:])
+    ):
+        # Docling often labels the title as a section header: an unnumbered first
+        # heading above numbered sections is the title.
+        headings[0].level = TITLE_LEVEL
     offset = 1 if any(b.level == TITLE_LEVEL for b in headings) else 0
     for block in headings:
         if block.level == TITLE_LEVEL:
