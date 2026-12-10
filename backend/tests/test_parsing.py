@@ -235,3 +235,30 @@ def test_docling_numbered_headings_read_as_list_items_or_text_are_headings() -> 
     ]
     body = [b.text for b in parsed.blocks if b.kind == "body"]
     assert body == ["We supply water.", "3 wells were drilled.", "Open the valve", "Read the gauge"]
+
+
+SAMPLE = Path(__file__).parents[2] / "samples" / "saltmarsh-annual-report.pdf"
+
+
+@pytest.mark.docling
+def test_docling_reads_the_sample_report_like_pdfplumber() -> None:
+    """The sample report is plain text under numbered headings: both parsers should give
+    the same outline and the same words per section."""
+    from app.pipeline.chunking import structure_chunks
+
+    plumber = parse_pdf(SAMPLE, parser="pdfplumber")
+    docling = parse_pdf(SAMPLE, parser="docling")
+
+    def outline(p: ParsedDocument) -> list[tuple[str, int | None]]:
+        return [(h.text, h.level) for h in p.headings]
+
+    assert outline(docling) == outline(plumber)
+    ours, theirs = structure_chunks(docling.blocks), structure_chunks(plumber.blocks)
+    assert [c.heading_path for c in ours] == [c.heading_path for c in theirs]
+    for a, b in zip(ours, theirs, strict=True):
+        words_a, words_b = set(a.text.split()), set(b.text.split())
+        assert len(words_a ^ words_b) <= 3, (
+            a.heading_path[-1],
+            words_a - words_b,
+            words_b - words_a,
+        )
