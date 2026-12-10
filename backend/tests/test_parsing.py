@@ -40,8 +40,14 @@ def test_parses_headings_with_levels_and_body_blocks(tmp_path: Path, parser: Par
     if parser == "pdfplumber":
         assert all(level == 2 for _, level in sections)
     body = [b for b in parsed.blocks if b.kind == "body"]
-    assert len(body) == 9
     assert body[0].text.startswith("Paragraph 1.1.")
+    if parser == "pdfplumber":
+        assert len(body) == 9
+    # Docling may group neighbouring paragraphs into one region: check none is lost.
+    text = " ".join(b.text for b in body)
+    markers = [f"Paragraph {s}.{p}." for s in range(1, 4) for p in range(1, 4)]
+    positions = [text.find(m) for m in markers]
+    assert all(pos >= 0 for pos in positions) and positions == sorted(positions)
     total = len(parsed.pages)
     assert progress == [(n, total) for n in range(1, total + 1)]
 
