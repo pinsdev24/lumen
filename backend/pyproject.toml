@@ -10,6 +10,8 @@ dependencies = [
     "asyncpg>=0.32.0",
     "fastapi>=0.165.2",
     "docling-slim[format-pdf,convert-core,models-local]>=2.158.0",
+    # Docling's table-structure model imports cv2; no docling-slim extra brings it in.
+    "docling-ibm-models[opencv-python-headless]>=4.0.2",
     "fastembed>=0.9.1",
     "httpx>=0.29.0",
     "neo4j>=6.4.1",
