@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     # "fastembed" embeds on the CPU without Ollama (hosted demo, CI eval gate).
     embed_provider: Literal["ollama", "fastembed"] = "ollama"
     fastembed_embed_model: str = "nomic-ai/nomic-embed-text-v1.5-Q"
+    # Texts per fastembed (ONNX) call. Memory grows fast with it: on 400-token chunks the
+    # worker peaked at 3.5 GB with 32 and 0.7 GB with 4, at the same speed.
+    fastembed_batch_size: int = Field(default=4, ge=1)
     embedding_dimensions: int = 768
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-opus-5-5"

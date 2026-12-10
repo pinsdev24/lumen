@@ -137,6 +137,10 @@ More detail, including every event the browser receives, is in
 ## Quick start
 
 Requirements: Docker with Compose v2. Nothing else, and no API key.
+Give Docker at least 6 GB of memory (Docker Desktop: Settings > Resources), 8 GB with
+the Ollama container. The worker alone peaks around 2 GB while it parses and embeds a PDF
+(Docling's layout and table models, plus fastembed when `EMBED_PROVIDER=fastembed`), and
+Neo4j takes up to 1 GB more. If the worker exits with code 137, Docker ran out of memory.
 
 ```bash
 git clone https://github.com/pinsdev24/lumen && cd lumen

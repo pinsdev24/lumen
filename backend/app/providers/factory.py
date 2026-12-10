@@ -13,7 +13,7 @@ def build_embedder(settings: Settings) -> Embedder:
             settings.fastembed_embed_model,
             settings.embedding_dimensions,
             cache_dir=settings.model_cache_dir,
-            batch_size=settings.embed_batch_size,
+            batch_size=settings.fastembed_batch_size,
         )
     from app.providers.ollama import OllamaEmbedder
 
